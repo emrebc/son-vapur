@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+artifacts/
+*.log
+.DS_Store
+.env*
+!.env.example
+playwright-report/
+coverage/
+*.tsbuildinfo
+*.blend[1-9]
+.vscode/
+.idea/

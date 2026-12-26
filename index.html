@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#090d0e" />
+    <title>Son Vapur • İstanbul</title>
+    <link rel="icon" href="./vapur.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" href="./karakoy.png" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="cover"></div>
+    <div id="fx"></div>
+    <div id="hud" hidden>
+      <div id="objective"><small></small><b></b></div>
+      <div id="direction">
+        <div id="ticks"></div>
+        <div id="way"><span></span></div>
+        <small></small>
+      </div>
+      <div id="boss" hidden>
+        <b></b>
+        <div class="track"><i></i></div>
+      </div>
+      <div id="score">
+        <i></i><strong id="points"></strong>
+        <div class="separator"></div>
+        <svg viewBox="0 0 24 24">
+          <path d="M3 14V9C3 0 21 0 21 9v5l-4 3v4H7v-4L3 14Z M10 21v-3 M14 21v-3" />
+          <circle cx="8" cy="11" r="1.5" />
+          <circle cx="16" cy="11" r="1.5" /></svg
+        ><b></b>
+      </div>
+      <svg id="cross" viewBox="-32 -32 64 64" aria-hidden="true">
+        <g id="reticle">
+          <circle
+            r="13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.25"
+            stroke-dasharray="12.4 8.02"
+            transform="rotate(18)"
+          />
+          <path d="M-19 0h10 M19 0h-10 M0 -19v10 M0 19v-10" stroke-width="2" stroke="#effeff" />
+        </g>
+        <circle id="dot" r="1.9" fill="#77fff1" />
+        <g id="hit" fill="none" stroke="currentColor" stroke-width="2.7">
+          <path d="M-14 -14l8 8 M14 -14l-8 8 M-14 14l8 -8 M14 14l-8 -8" />
+          <path id="critical" d="M-5 -14l5 -4 5 4" />
+        </g>
+      </svg>
+      <svg viewBox="0 0 160 160" id="incoming">
+        <path d="M47 16 Q80 -2 113 16 Q80 7 47 16" fill="#ff3525" />
+      </svg>
+      <div id="message"></div>
+      <b id="reload"></b>
+      <div id="loading"><i></i></div>
+      <div id="health">
+        <div class="vital">
+          <span>✚</span><b></b><em> / 100</em
+          ><svg viewBox="0 0 44 20"><path d="M0 11h11l3-6 6 12L25 2l4 9h15" /></svg>
+        </div>
+        <div class="track"><i></i></div>
+        <div class="tools">
+          <span id="flash"><kbd>F</kbd> FENER</span><span><kbd>B</kbd> CEPHANELİK</span>
+        </div>
+      </div>
+      <div id="ammo">
+        <div id="slot"><svg id="outline" viewBox="0 0 124 46"></svg><small></small></div>
+        <div id="count"><b></b><em></em></div>
+        <div id="bullets"></div>
+      </div>
+      <small id="tip"
+        >WASD &nbsp; Hareket　•　Shift &nbsp; Koş　•　Sağ tık &nbsp; Odaklan　•　R &nbsp; Doldur</small
+      >
+      <small id="lock-tip" hidden>Fareyi yakalamak için tıkla</small>
+    </div>
+    <main id="menu"></main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

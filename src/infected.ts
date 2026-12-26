@@ -1,0 +1,749 @@
+import * as T from 'three'
+import { Part, skull, wornFabric, infectedSkin, infectedHair } from './anatomy'
+import { Wardrobe } from './wardrobe'
+import type { Enemy, Run } from './game'
+import { clamp, dist } from './map'
+
+// Keep the fast runner, heavy and shambler readable while cycling outfits.
+// The same silhouette never has to carry all four combat roles.
+const variants = [
+  [0, 3, 8, 6],
+  [1, 4, 5],
+  [2, 7],
+  [8, 6, 0, 5],
+]
+const saturate = (x: number) => clamp(x, 0, 1)
+const ease = (x: number) => x * x * (3 - 2 * x)
+const ramp = (x: number, from: number, to: number) => ease(saturate((x - from) / (to - from)))
+
+function profile(
+  style: number,
+  material: T.Material,
+  shine: T.Material,
+  skin: T.Material,
+  hair: T.Material,
+  brass: T.Material
+) {
+  const boss = style - 9
+  const outfit = new Wardrobe(style, boss < 0 ? -1 : boss)
+  const torso = outfit.torso().mesh('coat', material)
+  torso.scale.x = outfit.width
+  const near = skull(style, outfit.skin, boss)
+  const { f, jaw, eyes } = near
+  function attach(parent: T.Mesh, parts: typeof near) {
+    if (parts.locks.populated) parent.add(parts.locks.mesh('hair', hair))
+    if (parts.hat.populated) parent.add(parts.hat.mesh('cap', material))
+    if (parts.metal.populated) parent.add(parts.metal.mesh('badge', brass))
+  }
+  const face = f.mesh('face', skin)
+  // Move the skin with the teeth. Feather the jaw into the cheek and
+  // anchor the upper lip so the open mouth cannot detach from the face.
+  const pos = face.geometry.getAttribute('position')
+  const open = pos.clone()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    // Anchor upper teeth to the maxilla, even during a full snarl.
+    const lip = i >= near.upperStart ? 0 : near.jawWeight(x, y)
+    const cheek = ease(saturate((0.073 - Math.abs(x)) / 0.048))
+    const front = ease(saturate((z + 0.019) / 0.091))
+    const weight = lip * cheek * front
+    const brow = Math.exp(-(((y - 0.037) / 0.011) ** 2 + ((Math.abs(x) - 0.02) / 0.017) ** 2)) * front
+    open.setXYZ(i, x, y - 0.013 * weight - 0.003 * brow, z - 0.006 * weight + 0.0024 * brow)
+  }
+  face.geometry.morphAttributes.position = [open]
+  face.updateMorphTargets()
+  const mandible = jaw.mesh('jaw', skin)
+  const glare = eyes.mesh('irises', shine)
+  glare.castShadow = false
+  glare.receiveShadow = false
+  const distant = skull(style, outfit.skin, boss, true)
+  const farFace = distant.f.mesh('distant face', skin)
+  attach(face, near)
+  attach(farFace, distant)
+  const farEyes = distant.eyes.mesh('distant irises', shine)
+  farEyes.castShadow = false
+  farEyes.receiveShadow = false
+  let veins: T.Mesh | undefined
+  if (boss === 3) {
+    const art = new Part()
+    for (const s of [-1, 1])
+      for (let j = 0; j < 6; j++) {
+        const y = 0.422 - j * 0.046
+        art.cord(
+          0x4ba79f,
+          0.0042,
+          [
+            [s * 0.011, y + 0.012, 0.162],
+            [s * 0.109, y + 0.04, 0.144],
+            [s * 0.162, y + 0.058, 0.079],
+          ],
+          0.16
+        )
+      }
+    veins = art.mesh('bioluminescence', shine)
+    veins.castShadow = false
+    veins.receiveShadow = false
+    veins.scale.x = outfit.width
+  }
+  const limbs = [-1, 1].map((s) => {
+    const { upper, lower, short } = outfit.arm(s),
+      { thigh, calf, foot } = outfit.leg(s)
+    const wrist = outfit.hand(s, 0).mesh('hand', skin)
+    const closed = outfit.hand(s, 1).mesh('grip', skin)
+    wrist.geometry.morphAttributes.position = [closed.geometry.attributes.position]
+    wrist.geometry.morphAttributes.normal = [closed.geometry.attributes.normal]
+    wrist.updateMorphTargets()
+    const ankle = foot.mesh('boot', material)
+    ankle.geometry.translate(0, 0.352, 0)
+    const hip = thigh.mesh('hip', material),
+      knee = calf.mesh('knee', material)
+    if (outfit.width > 1.15) {
+      hip.geometry.scale(1.13, 1, 1.14)
+      knee.geometry.scale(1.13, 1, 1.14)
+    }
+    return {
+      wrist,
+      ankle,
+      shoulder: upper.mesh('shoulder', material),
+      elbow: lower.mesh('elbow', short ? skin : material),
+      hip,
+      knee,
+    }
+  })
+  return { torso, face, mandible, glare, limbs, farFace, farEyes, veins }
+}
+type Model = ReturnType<typeof profile>
+
+function rig(m: Model, shadow: T.Mesh) {
+  const root = new T.Group(),
+    pelvis = new T.Group(),
+    spine = new T.Group(),
+    head = new T.Group()
+  const face = m.face.clone(),
+    jaw = m.mandible.clone(),
+    eyes = m.glare.clone()
+  const farFace = m.farFace.clone(),
+    farEyes = m.farEyes.clone(),
+    veins = m.veins?.clone()
+  if (veins) spine.add(veins)
+  const shade = shadow.clone()
+  root.add(pelvis, shade)
+  pelvis.add(spine)
+  spine.add(m.torso.clone(), head)
+  head.add(face, eyes, jaw, farFace, farEyes)
+  head.position.set(0, 0.707, 0.067)
+  const limbs = m.limbs.map(({ shoulder, elbow, hip, knee, ankle, wrist }, i) => {
+    const s = i * 2 - 1,
+      a = shoulder.clone(),
+      b = elbow.clone(),
+      c = hip.clone(),
+      d = knee.clone()
+    spine.add(a)
+    a.add(b)
+    pelvis.add(c)
+    c.add(d)
+    const boot = ankle.clone()
+    d.add(boot)
+    boot.position.y = -0.352
+    a.position.set(s * 0.187 * m.torso.scale.x, 0.452, 0.012)
+    b.position.y = -0.321
+    const hand = wrist.clone()
+    b.add(hand)
+    hand.position.y = -0.266
+    const stature = m.torso.scale.x
+    if (stature > 1.15) {
+      a.scale.set(1.09, 1, 1.12)
+    }
+    c.position.set(s * 0.092 * Math.max(1, stature * 0.86), -0.006, 0)
+    d.position.y = -0.439
+    const foot = {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      fromX: 0,
+      fromZ: 0,
+      fromYaw: 0,
+      planted: true,
+      ankle: new T.Vector3(),
+      lift: 0,
+      pitch: 0,
+    }
+    return { s, shoulder: a, elbow: b, hip: c, knee: d, boot, hand, foot }
+  })
+  return {
+    root,
+    pelvis,
+    spine,
+    head,
+    face,
+    jaw,
+    eyes,
+    farFace,
+    farEyes,
+    veins,
+    limbs,
+    shade,
+    x: 0,
+    z: 0,
+    heading: 0,
+    phase: 0,
+    pace: 0,
+    bank: 0,
+    swing: 0,
+    sway: 0,
+    weight: 0,
+    lift: 0,
+    near: false,
+    ready: false,
+    hitAt: -10,
+    lastPain: 0,
+    wound: 0,
+    skullHit: false,
+    dying: false,
+    winding: false,
+    slashSide: -1,
+  }
+}
+type Rig = ReturnType<typeof rig>
+
+type Step = Rig['limbs'][number]
+
+const cycle = Math.PI * 2
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const gaitTable = [
+  // stride in body metres, foot clearance, stance duty, weak-leg bias, shoulder sway
+  [0.956, 0.1, 0.565, 0.17, 0.087],
+  [1.237, 0.173, 0.502, 0.037, 0.045],
+  [0.918, 0.081, 0.624, 0.112, 0.101],
+  [0.866, 0.074, 0.59, 0.228, 0.102],
+  [1.082, 0.125, 0.554, 0.073, 0.062],
+]
+const desired = new T.Vector3(),
+  rotation = new T.Quaternion(),
+  targetQ = new T.Quaternion(),
+  angles = new T.Euler()
+const toeAxis = new T.Vector3(1, 0, 0)
+const poseQ = (x: number, y: number, z: number) => targetQ.setFromEuler(angles.set(x, y, z))
+
+// Derive each step from displacement, including pushes and cornering. The
+// supporting sole is a fixed world-space point, not a sine carried by the hips.
+function walkCycle(a: Rig, e: Enemy, dt: number, side: number) {
+  if (!dt && a.ready && a.x === e.x && a.z === e.z && a.heading === a.root.rotation.y) return
+  const [span, arc, stance, limp, sway] = gaitTable[e.boss ? 4 : e.type]
+  const scale = e.scale,
+    yaw = a.root.rotation.y
+  const stride = (span + 0.034 * Math.sin(e.id * 8.02)) * (e.rush > 0 ? 1.16 : 1)
+  const dx = (e.x - a.x) / scale,
+    dz = (e.z - a.z) / scale
+  const moved = Math.hypot(dx, dz)
+  const headingDelta = wrap(yaw - a.heading)
+  const turn = Math.abs(headingDelta)
+  const motion = moved > 0.00001 || turn > 0.0005
+  a.x = e.x
+  a.z = e.z
+  a.heading = yaw
+  const jump = !a.ready || moved > 0.81
+  const impulse = dt ? clamp(headingDelta / (dt * 3), -1, 1) : 0
+  a.bank += (impulse - a.bank) * (1 - Math.exp(-dt * 9))
+  a.pace += ((motion ? 1 : 0) - a.pace) * (1 - Math.exp(-dt * (motion ? 15 : 10)))
+  let delta = Math.min(0.32, (moved + turn * 0.202) / stride)
+  if (!motion) {
+    // Complete only the airborne foot when a pursuit stops mid-stride.
+    const half = a.phase % 0.5
+    delta = half > 0.001 ? Math.min(0.5 - half, dt * 2.05) : 0
+  }
+  if (e.hp > 0 && !jump) a.phase = (a.phase + delta) % 1
+  const sin = Math.sin(yaw),
+    cos = Math.cos(yaw)
+  const pace = a.pace
+  const first = a.phase * cycle
+  const step = Math.cos(first) * pace,
+    transfer = Math.sin(first) * pace
+  const limpSide = side * (e.id % 3 === 2 ? -1 : 1)
+  let loaded = 0
+  for (const l of a.limbs) {
+    const { s, foot } = l
+    const weak = s === limpSide
+    const t = (a.phase + (s < 0 ? 0.5 : 0)) % 1
+    const plant = stance + (weak ? -0.15 : 0.13) * limp
+    const sideX = s * (l.hip.position.x * s + 0.046 + (e.type === 2 ? 0.027 : 0))
+    const rear = jump ? (t < 0.25 ? Math.min(0.303, plant * stride * 0.46) : -0.103) : 0
+    const lead = motion ? stride * plant * 0.5 * (weak ? 1 - limp * 0.64 : 1) + 0.005 : 0.095
+    const desiredYaw = yaw + s * (0.066 + (weak ? 0.144 : 0.028))
+    if (jump) {
+      foot.x = e.x + scale * (cos * sideX + sin * rear)
+      foot.z = e.z + scale * (cos * rear - sin * sideX)
+      foot.yaw = desiredYaw
+      foot.planted = true
+    }
+    if (foot.planted && t >= plant) {
+      foot.fromX = foot.x
+      foot.fromZ = foot.z
+      foot.fromYaw = foot.yaw
+      foot.planted = false
+    }
+    // Flight follows the current travel direction. This lets a runner
+    // re-aim its next step while banking without sliding the support foot.
+    foot.lift = 0
+    foot.pitch = 0
+    if (!foot.planted) {
+      const landed = t < plant
+      const u = landed ? 1 : saturate((t - plant) / (1 - plant)),
+        k = ease(u)
+      const climb = Math.sin(u * Math.PI)
+      const travel = motion ? stride * (1 - plant) * (1 - u) : 0
+      const travelX = moved > 1e-5 ? dx / moved : sin,
+        travelZ = moved > 1e-5 ? dz / moved : cos
+      const toe = lead - (landed ? Math.min(0.09, t * stride) : 0)
+      const x = sideX + s * climb * 0.042
+      const tx = e.x + scale * (cos * x + sin * toe + travelX * travel)
+      const tz = e.z + scale * (cos * toe - sin * x + travelZ * travel)
+      foot.x = foot.fromX + (tx - foot.fromX) * k
+      foot.z = foot.fromZ + (tz - foot.fromZ) * k
+      foot.yaw = foot.fromYaw + wrap(desiredYaw - foot.fromYaw) * k
+      foot.lift = arc * climb * (weak ? 1 - 2.61 * limp : 1)
+      foot.pitch = (0.21 + 0.21 * (e.type === 1 ? 1 : 0)) * Math.sin(u * cycle) * climb
+      foot.planted = landed
+    } else if (weak) loaded = Math.sin((Math.PI * t) / plant) * limp * pace
+    const localX = (foot.x - e.x) / scale,
+      localZ = (foot.z - e.z) / scale
+    foot.ankle.set(localX * cos - localZ * sin, 0.114 + foot.lift, localX * sin + localZ * cos)
+    // A lateral shove may exceed the leg span. Recover locally and keep
+    // the other leg locked; never let both legs stretch with the shove.
+    const overreach = Math.hypot(foot.ankle.x - sideX, foot.ankle.z)
+    if (overreach > 0.412) {
+      const f = 0.412 / overreach
+      foot.ankle.x = sideX + (foot.ankle.x - sideX) * f
+      foot.ankle.z *= f
+      foot.x = e.x + scale * (cos * foot.ankle.x + sin * foot.ankle.z)
+      foot.z = e.z + scale * (cos * foot.ankle.z - sin * foot.ankle.x)
+    }
+  }
+  a.ready = true
+  a.swing = step
+  a.sway = sway * transfer + loaded * limpSide * 0.31
+  a.weight = loaded
+  a.lift = (0.5 - 0.5 * Math.cos(first * 2)) * pace
+}
+
+// The longest leg limits the vertical travel of the pelvis. This is what
+// keeps a planted heel from being dragged up on long strides.
+function lowerHips(a: Rig) {
+  const { pelvis, limbs } = a
+  for (const { foot, hip } of limbs) {
+    const p = desired.copy(hip.position).applyQuaternion(pelvis.quaternion)
+    const x = foot.ankle.x - p.x - pelvis.position.x,
+      z = foot.ankle.z - p.z - pelvis.position.z
+    const limit = Math.sqrt(Math.max(0.192, 0.7905 ** 2 - x * x - z * z))
+    pelvis.position.y = Math.min(pelvis.position.y, foot.ankle.y - p.y + limit)
+  }
+}
+
+function placeLeg(a: Rig, l: Step, fall: number, buckle: number, side: number) {
+  const { s, hip, knee, foot, boot } = l
+  const target = desired
+    .copy(foot.ankle)
+    .sub(a.pelvis.position)
+    .applyQuaternion(rotation.copy(a.pelvis.quaternion).invert())
+    .sub(hip.position)
+  const upper = 0.439,
+    lower = 0.352,
+    len = clamp(target.length(), 0.126, upper + lower - 0.0001)
+  const bend = Math.acos((upper * upper + len * len - lower * lower) / (2 * upper * len))
+  const pitch = -Math.atan2(target.z, Math.hypot(target.x, target.y)) - bend
+  const roll = Math.atan2(target.x, -target.y)
+  hip.rotation.set(pitch, 0, roll, 'ZXY')
+  knee.rotation.set(Math.acos((len * len - upper * upper - lower * lower) / (2 * upper * lower)), 0, 0)
+  boot.quaternion
+    .copy(a.pelvis.quaternion)
+    .multiply(hip.quaternion)
+    .multiply(knee.quaternion)
+    .invert()
+    .multiply(poseQ(0, wrap(foot.yaw - a.heading), 0))
+    .multiply(targetQ.setFromAxisAngle(toeAxis, foot.pitch))
+  if (fall > 0) {
+    const fold = s === side ? 0.42 : 0.075
+    const loose = saturate(fall + 0.68 * buckle)
+    hip.quaternion.slerp(
+      poseQ(-fold - 0.38 * buckle, s * (0.52 + 0.23 * fold), s * (0.137 + fold * 0.24)),
+      loose
+    )
+    knee.quaternion.slerp(poseQ(fold * 1.95 + 0.71 * buckle, 0, 0), loose)
+    boot.quaternion.slerp(poseQ(0.089, s * 0.147, s * 0.153), loose)
+  }
+}
+
+function groundContact() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 96
+  const ctx = c.getContext('2d')!,
+    grad = ctx.createRadialGradient(48, 48, 0, 48, 48, 48)
+  grad.addColorStop(0, 'rgba(0,0,0,.8)')
+  grad.addColorStop(0.52, 'rgba(0,0,0,.5)')
+  grad.addColorStop(1, 'transparent')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 96, 96)
+  const m = new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false })
+  const obj = new T.Mesh(new T.PlaneGeometry(1.1, 1.35), m)
+  obj.name = 'foot contact'
+  obj.rotation.x = -Math.PI / 2
+  obj.position.y = 0.014
+  return obj
+}
+
+export class Infected {
+  private readonly models = new Map<number, Model>()
+  private readonly actors = new Map<Enemy, Rig>()
+  private readonly fabric = wornFabric()
+  private readonly skin = infectedSkin()
+  private readonly hair = infectedHair()
+  private readonly brass = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.31,
+    metalness: 0.64,
+    envMapIntensity: 1.5,
+  })
+  private readonly shine = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+  private readonly shadow = groundContact()
+  private readonly contacts = new T.InstancedMesh(this.shadow.geometry, this.shadow.material, 64)
+  private readonly stamp = new T.Object3D()
+  constructor(
+    private scene: T.Scene,
+    run: Run
+  ) {
+    this.contacts.frustumCulled = false
+    this.contacts.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(this.contacts)
+    this.shine.color.setScalar(1.85)
+    this.update(run, 0)
+  }
+  private add(e: Enemy, chapter: number) {
+    const list = variants[e.type]
+    const style = e.boss ? 9 + chapter : list[(Math.floor(e.id / 3) + chapter) % list.length]
+    let model = this.models.get(style)
+    if (!model) {
+      model = profile(style, this.fabric, this.shine, this.skin, this.hair, this.brass)
+      this.models.set(style, model)
+    }
+    const actor = rig(model, this.shadow)
+    actor.root.name = e.boss ? 'Bölüm sonu' : 'Enfekte ' + e.id
+    actor.root.scale.setScalar(e.scale)
+    actor.root.rotation.y = e.yaw
+    actor.heading = e.yaw
+    actor.slashSide = e.id % 2 ? 1 : -1
+    actor.phase = e.id % 2 ? 0.5 : 0
+    this.scene.add(actor.root)
+    this.actors.set(e, actor)
+    return actor
+  }
+  update(run: Run, dt: number) {
+    let contactCount = 0
+    for (const [e, a] of this.actors)
+      if (!run.enemies.includes(e)) {
+        this.scene.remove(a.root)
+        this.actors.delete(e)
+      }
+    for (const e of run.enemies) {
+      const d = dist(run.player, e)
+      if (d > 37 && !this.actors.has(e)) continue
+      const actor = this.actors.get(e) ?? this.add(e, run.index)
+      const { root, pelvis, spine, head, face, eyes, jaw, farFace, farEyes, veins, limbs, shade } = actor
+      root.visible = d < 37 && e.dead < 2.94
+      if (!root.visible) {
+        actor.ready = false
+        continue
+      }
+      root.position.set(e.x, -ease(saturate((e.dead - 2.28) / 0.64)) * 0.51, e.z)
+      const yaw = wrap(e.yaw - root.rotation.y)
+      root.rotation.y += yaw * (1 - Math.exp(-dt * (e.boss ? 7.3 : e.type === 1 ? 15 : 10.3)))
+      const side = e.id % 2 === 0 ? 1 : -1
+      walkCycle(actor, e, dt, side)
+      const { swing, sway, weight, bank, pace } = actor
+
+      // Impact response has separate onset, overshoot and muscle recovery.
+      // Preserve the direction and timing even after a lethal hit stops AI.
+      if (e.pain > actor.lastPain + 0.0001 || (!actor.dying && e.hp === 0)) {
+        actor.hitAt = run.time - Math.max(0, 0.13 - e.pain)
+        actor.wound = e.wound || side * 0.31
+        actor.skullHit = e.headHit
+        actor.dying = e.hp === 0
+      }
+      actor.lastPain = e.pain
+      const hitAge = run.time - actor.hitAt
+      const strength = (e.boss ? 0.49 : 1) * (actor.skullHit ? 1.19 : 1)
+      const pain =
+        ease(saturate((hitAge + 0.011) / 0.057)) * Math.exp(-Math.max(0, hitAge - 0.049) * 7.8) * strength
+      const recoil = pain * Math.cos(15.4 * Math.max(0, hitAge - 0.061))
+      const flank = actor.wound
+      const fallenSide = Math.sign(flank) || side
+
+      const fallTime = e.boss ? 0.806 : actor.skullHit ? 0.565 : 0.716
+      const progress = saturate(e.dead / fallTime)
+      const fall = ease(progress),
+        live = 1 - fall
+      const buckle = Math.sin(Math.PI * fall)
+      const settle = Math.max(0, e.dead - fallTime)
+      const bounce = Math.sin(settle * 29) * Math.exp(-settle * 12)
+      const twist = fallenSide * (0.103 + 0.032 * (e.id % 4))
+      shade.scale.set(1 - 0.21 * fall, 1 + 0.58 * fall, 1)
+      shade.position.z = 0.04 - 0.13 * fall
+      const clock = run.time + e.id * 1.716
+      const breath = Math.sin(clock * (e.boss ? 2.41 : 3.21) + Math.sin(clock * 0.7) * 0.44)
+      const idlePhase = Math.sin(clock * 1.72)
+      const jerk = Math.sin(clock * 20.7) * Math.max(0, Math.sin(clock * 2.04)) ** 12
+      const wind = saturate(e.wind * 4) * saturate((1.32 - e.wind) * 4)
+      const rush = e.rush > 0 ? 1 : 0
+      const charge = run.index === 0 || run.index === 4 ? wind : 0
+      const call = run.index === 1 || run.index === 3 ? wind : 0
+      const retch = run.index === 2 ? wind : 0
+
+      // The contact pose is keyed to the damage tick. Keep the recoil and
+      // follow-through off the critical frame, including at low frame rates.
+      if (e.strike > 0 && !actor.winding) actor.slashSide = -actor.slashSide
+      actor.winding = e.strike > 0
+      const t = e.strike > 0 ? -e.strike : 1.34 - e.attack
+      const gather = ramp(t, -0.36, -0.134) * (1 - ramp(t, -0.134, -0.009))
+      const contact = ramp(t, -0.14, 0) * (1 - ramp(t, 0.025, 0.208))
+      const across = ramp(t, -0.046, 0.164) * (1 - ramp(t, 0.167, 0.567))
+      const recover = ramp(t, 0.165, 0.282) * (1 - ramp(t, 0.313, 0.622))
+      const reach = e.active ? saturate((3.31 - d) * 0.51) : 0
+      const swipe = actor.slashSide
+      const close = saturate((d / e.scale - 0.79) * 2.56)
+      const sprint = e.type === 1 && !e.boss
+      const base = e.boss ? [0.269, 0.322, 0.202, 0.249, 0.143][run.index] : sprint ? 0.29 : 0.211
+      const hunch = base + breath * 0.032 + 0.038 * idlePhase + 0.034 * (e.id % 3) + 0.074 * weight
+      const lunge = contact * (0.089 + 0.162 * close) + across * 0.15 - gather * 0.141
+      const tip = fall * (Math.PI / 2) + buckle * (actor.skullHit ? 0.221 : -0.137)
+      const standing =
+        0.883 -
+        0.05 * pace +
+        0.044 * actor.lift -
+        0.168 * weight -
+        0.11 * charge -
+        0.066 * retch -
+        0.045 * gather -
+        0.026 * across -
+        0.033 * pain
+      pelvis.position.set(
+        (0.37 * sway + 0.017 * side - 0.034 * flank * pain - 0.038 * swipe * gather) * live +
+          fallenSide * (0.098 * fall + 0.127 * buckle),
+        standing * live + 0.135 * fall - (actor.skullHit ? 0.038 : 0.137) * buckle + 0.044 * bounce,
+        (-0.053 + 0.053 * contact * close - 0.078 * gather - 0.051 * pain) * live -
+          0.174 * buckle -
+          0.116 * fall
+      )
+      pelvis.rotation.set(
+        -tip,
+        (0.105 * swing + 0.052 * side + 0.118 * swipe * (gather - across)) * live + twist * 0.46 * fall,
+        0.057 * fallenSide * fall
+      )
+      if (fall < 0.02) lowerHips(actor)
+      spine.rotation.set(
+        (hunch +
+          lunge +
+          0.33 * charge +
+          0.17 * rush -
+          0.26 * call +
+          0.35 * retch -
+          recoil * (actor.skullHit ? 0.205 : 0.354) +
+          0.044 * jerk) *
+          live -
+          0.192 * buckle -
+          0.024 * fall +
+          0.086 * bounce,
+        (-0.244 * swing +
+          swipe * (0.363 * gather - 0.093 * contact - 0.492 * across + 0.106 * recover) +
+          0.12 * side +
+          0.318 * flank * recoil +
+          0.24 * bank) *
+          live +
+          fallenSide * (0.49 * buckle + 0.025 * fall) -
+          twist * 0.46 * fall,
+        (-sway +
+          side * (0.063 + 0.033 * idlePhase) -
+          0.194 * bank +
+          0.117 * swipe * (gather - across) +
+          flank * recoil * 0.225) *
+          live +
+          fallenSide * (0.321 * buckle + 0.082 * fall)
+      )
+      const bearing =
+        Math.atan2(run.player.x - e.x, run.player.z - e.z) -
+        root.rotation.y -
+        spine.rotation.y -
+        pelvis.rotation.y
+      const turn = clamp(wrap(bearing), -0.71, 0.71)
+      const gaze = e.active ? Math.atan2(1.55 * e.scale - run.eye, Math.max(d, 0.84)) : 0.13
+      head.position.z = 0.067 - 0.064 * fall
+      const flinch = actor.skullHit ? 0.705 : 0.197
+      head.rotation.set(
+        (gaze -
+          hunch +
+          0.064 * breath +
+          0.055 * jerk -
+          0.098 * contact -
+          0.309 * wind -
+          flinch * recoil -
+          0.072 * actor.lift) *
+          live +
+          0.121 * bounce -
+          0.173 * buckle,
+        ((e.active ? turn : 0.136 * Math.sin(clock * 1.5) + side * 0.186) +
+          0.102 * jerk +
+          0.38 * flank * recoil) *
+          live +
+          fallenSide * (0.693 * fall + 0.185 * bounce),
+        (side * (0.083 + 0.083 * Math.sin(clock * 2.3)) +
+          0.214 * flank * pain -
+          0.077 * bank +
+          0.094 * jerk) *
+          live +
+          twist * fall
+      )
+      // Feed the animated skull position to the hit test, including flinches and windups.
+      head.updateWorldMatrix(true, false)
+      const center = (e.head ??= { x: 0, y: 0, z: 0 })
+      const world = head.matrixWorld.elements
+      center.x = world[12]
+      center.y = world[13]
+      center.z = world[14]
+      actor.near = d < (actor.near ? 8 : 6.8) * e.scale
+      face.visible = jaw.visible = actor.near
+      farFace.visible = !actor.near
+      eyes.visible = actor.near && e.hp > 0
+      farEyes.visible = !actor.near && e.hp > 0
+      if (veins) {
+        veins.visible = e.hp > 0
+        veins.scale.y = 1 + wind * 0.018
+      }
+      const snarl = saturate(
+        0.18 +
+          (0.104 * breath + 0.42 * contact + 0.56 * wind + 0.19 * reach + 0.11 * jerk) * live +
+          0.35 * fall
+      )
+      face.morphTargetInfluences![0] = snarl
+      jaw.position.set(0, -0.013 * snarl, -0.006 * snarl)
+      for (const l of limbs) {
+        const { s, shoulder, elbow, hand, foot } = l
+        const pushing = s === side,
+          attacking = s === swipe
+        const front = s * swing
+        placeLeg(actor, l, fall, buckle, fallenSide)
+        const occlusion = saturate(1 - foot.lift * 5.3 - fall * 2.2)
+        if (occlusion > 0 && d < 13 && contactCount < 64) {
+          const stamp = this.stamp,
+            scale = e.scale
+          stamp.position.set(
+            foot.x + 0.032 * scale * Math.sin(foot.yaw),
+            0.009,
+            foot.z + 0.032 * scale * Math.cos(foot.yaw)
+          )
+          stamp.rotation.set(-Math.PI / 2, foot.yaw, 0, 'YXZ')
+          stamp.scale.set(0.289 * scale * occlusion, 0.425 * scale * occlusion, 1)
+          stamp.updateMatrix()
+          this.contacts.setMatrixAt(contactCount++, stamp.matrix)
+        }
+        const grasp = pushing ? 0.81 + 0.55 * reach + 0.13 * idlePhase : 0.196 + 0.76 * reach - 0.11 * breath
+        const pose = e.boss ? [0.08, 0.39, 0.19, 0.32, -0.08][run.index] * (1 - reach) : 0
+        const injured = flank * s > 0 ? 1 : 0.28
+        // Draw the elbow back, snap forward, then drag the wrist past the
+        // target. The free arm counterbalances instead of mirroring the blow.
+        const extension = attacking
+          ? 0.83 * gather - (pushing ? 0.863 : 1.291) * contact - 0.45 * across + 0.276 * recover
+          : -0.23 * gather + 0.36 * contact + 0.29 * across
+        shoulder.rotation.order = 'YXZ'
+        shoulder.rotation.x =
+          (-grasp -
+            pose +
+            front * (sprint ? 0.621 : 0.314) +
+            extension -
+            0.58 * rush -
+            1.77 * call -
+            0.82 * retch +
+            0.24 * charge +
+            0.052 * breath +
+            0.51 * recoil * injured) *
+            live +
+          ((pushing ? 0.223 : 0.192) - 0.021 * s * fallenSide) * fall -
+          0.524 * buckle -
+          0.087 * bounce
+        shoulder.rotation.z =
+          s *
+          ((0.192 +
+            0.078 * breath +
+            0.059 * front +
+            0.26 * charge +
+            0.81 * call +
+            0.27 * retch +
+            (attacking ? 0.7 * gather - 0.158 * contact - 0.218 * across : 0.319 * contact) +
+            0.21 * pain * injured) *
+            live +
+            0.61 * buckle +
+            (pushing ? 0.832 : 0.288) * fall)
+        shoulder.rotation.y =
+          (-s * (0.134 + 0.105 * reach + (attacking ? -0.142 * contact + 0.65 * across : -0.18 * contact)) +
+            0.18 * bank) *
+          live
+        elbow.rotation.x =
+          (-0.404 -
+            (sprint ? 0.44 : 0.086) -
+            0.091 * Math.sin(clock * 3 + s) -
+            0.107 * reach -
+            0.63 * charge +
+            (attacking ? -0.732 * gather + 0.479 * contact + 0.215 * across : -0.096 * contact) +
+            0.29 * injured * pain) *
+            live -
+          (pushing ? 0.036 : 0.068) * fall
+        elbow.rotation.z = -s * ((0.132 + 0.151 * reach + 0.18 * rush) * live + 0.27 * fall)
+        elbow.rotation.y = s * (pushing ? 0.332 : 0.56) * live
+        hand.rotation.set(
+          (0.12 * breath -
+            0.18 * jerk -
+            0.143 * reach +
+            (attacking ? 0.326 * gather - 0.25 * contact + 0.387 * across : 0)) *
+            live,
+          s * (0.147 + 0.063 * idlePhase + 0.27 * reach + 0.141 * jerk) * live,
+          s * (0.039 + 0.109 * breath + 0.126 * bank) * live
+        )
+        hand.morphTargetInfluences![0] = saturate(
+          0.27 +
+            0.12 * Math.sin(clock * 2.06 + s) +
+            0.116 * jerk +
+            0.34 * pain +
+            (attacking ? 0.479 * gather - 0.488 * contact + 0.61 * across : 0.067 * reach) +
+            0.24 * fall
+        )
+      }
+    }
+    this.contacts.count = contactCount
+    this.contacts.instanceMatrix.needsUpdate = true
+  }
+  dispose() {
+    this.scene.remove(this.contacts)
+    this.contacts.dispose()
+    for (const a of this.actors.values()) this.scene.remove(a.root)
+    this.actors.clear()
+    for (const m of this.models.values()) {
+      for (const o of [m.torso, m.face, m.mandible, m.glare, m.farFace, m.farEyes, m.veins])
+        o?.traverse((node) => {
+          if (node instanceof T.Mesh) node.geometry.dispose()
+        })
+      for (const limbs of m.limbs) for (const o of Object.values(limbs)) o.geometry.dispose()
+    }
+    this.models.clear()
+    this.shadow.geometry.dispose()
+    this.shadow.material.map?.dispose()
+    this.shadow.material.dispose()
+    this.skin.map?.dispose()
+    this.skin.dispose()
+    this.fabric.map?.dispose()
+    this.fabric.normalMap?.dispose()
+    this.fabric.dispose()
+    this.shine.dispose()
+    this.hair.map?.dispose()
+    this.hair.dispose()
+    this.brass.dispose()
+  }
+}

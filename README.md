@@ -1,0 +1,61 @@
+# Son Vapur
+
+İstanbul’da geçen, tek oyunculu bir Three.js korku ve aksiyon oyunu. Karaköy’ün karanlık sokaklarında başlayan kaçış, Haliç’teki son tahliye vapuruna kadar sürüyor. Her bölümde bir yol bulman, bölüm sonu yaratığını yenmen ve açılan geçide bizzat ulaşman gerekiyor.
+
+![Karaköy'de oyun içi görünüm](docs/karakoy.jpg)
+
+## Oyna
+
+WebGL 2 destekli masaüstü tarayıcı, fare ve klavye kullan. Geliştirme için Node.js 24 ve npm önerilir.
+
+```sh
+npm ci
+npm run dev
+```
+
+[Oyunu aç](http://127.0.0.1:5188/). Müzik otomatik başlamazsa **Jeneriği çal** düğmesine bas. Tarayıcı fareyi yakalayamazsa oyun alanına tıkla. Görüntü ağır gelirse Ayarlar menüsünden Dengeli veya Performans seç. Ani ışık ve sarsıntıya duyarlılığın varsa başlamadan önce azaltma ayarını aç.
+
+| Girdi | İşlev |
+| --- | --- |
+| W A S D · Shift | Yürü ve koş |
+| Fare · sol tık | Bak ve ateş et. Tabancalarda her atış için tıkla. M4 ve AK-47’de basılı tutabilirsin. |
+| Sağ tık basılı | Silahın gez ve arpacığıyla odaklan |
+| R · F | Doldur ve el fenerini aç veya kapat |
+| 1–6 · tekerlek | Sahip olduğun silahlar arasında geç |
+| B | Cephaneliği aç veya kapat |
+| Esc · P | Duraklat |
+| ↑ ↓ · Enter | Menüde seçim yap |
+
+Puanlar, silahlar, kaplamalar ve bölüm ilerlemesi tarayıcıda `son-vapur-01` anahtarına kaydedilir. Her adres ve portun kaydı ayrıdır. Bölüm içinde öldüğünde envanterin ve puanın korunur. Şarjör boşalınca R’ye bas veya tetiğe tekrar dokun. Yedek cephane sınırsız.
+
+## Derleme ve doğrulama
+
+```sh
+npm run build
+npm run preview
+```
+
+[Üretim önizlemesini aç](http://127.0.0.1:4188/). Dağıtımda `dist/` klasörünü bir HTTP sunucusuna koy. Vite geliştirmede ve derlemede kullanılır. Oyunun tüm sesleri, dokuları, modelleri ve fontları yereldir.
+
+```sh
+npx playwright install chromium
+npm test
+```
+
+Chrome yüklü macOS sistemlerinde testler kurulu Chrome’u kullanır. Diğer sistemlerde Playwright Chromium’u kullanır. Test sunucusu kendiliğinden 5196 numaralı portta açılır. Rota testleri oynanış simülasyonuna, görüntü testleri gerçek WebGL çizimine ve tarayıcı etkileşimine bakar. Görsel karşılaştırma için geliştirme sunucusu çalışırken `npm run inspect:canvas` komutunu çalıştır. Seçenekler `QUALITY=0|1|2`, `PORT`, `WIDTH` ve `HEIGHT`. Sonuçlar `artifacts/` altında kalır. `?qa` yalnızca geliştirme sürümünde etkindir.
+
+## Proje rehberi
+
+- [Bölümler ve oyun dengesi](docs/TASARIM.md)
+- [Referans oyun, teknik seçimler, beceriler ve lisanslar](docs/REFERANSLAR.md)
+- [Doğrulama ve görsel kalite değerlendirmesi](docs/KALITE.md)
+
+`src/game.ts` ve `map.ts` simülasyonu, `view.ts`, `world.ts` ve `film.ts` görüntüyü, `infected.ts`, `anatomy.ts` ve `wardrobe.ts` karakterleri yönetir. `src/audio.ts` ses karışımını, `acoustics.ts` mekân tepkisini, `accents.ts` tek seferlik çevre seslerini içerir. Menü ve HUD için `ui.ts` ve `style.css` dosyalarına bak.
+
+## Ekran görüntüleri
+
+| Balat | Haliç Hastanesi |
+| --- | --- |
+| ![Gün batımında Balat pazarı](docs/balat.jpg) | ![Hastane koridoru](docs/hastane.jpg) |
+| **Kayıp Sarnıç** | **Son İskele** |
+| ![Kemerlerde ışık ve su](docs/sarnic.jpg) | ![Rıhtım ve karşı kıyı](docs/iskele.jpg) |
