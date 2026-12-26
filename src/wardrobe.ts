@@ -86,7 +86,7 @@ export class Wardrobe {
       0,
       0.151 * 2 * Math.PI
     )
-    return part
+    return part.skinPatch(this.style)
   }
   private hood(t: Part) {
     const base = new Color(this.coat),
@@ -985,7 +985,7 @@ export class Wardrobe {
         return [x - r * sin, y - Math.sin(a) * d, z + Math.cos(a) * d, shade]
       })
     }
-    return hand
+    return hand.skinPatch(this.style)
   }
   leg(s: number) {
     const { jeans, trim, style } = this,

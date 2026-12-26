@@ -13,7 +13,8 @@
     "format": "prettier --write src tests scripts index.html *.ts",
     "check:format": "prettier --check src tests scripts index.html *.ts",
     "inspect:combat": "node scripts/stress.mjs",
-    "inspect:models": "node scripts/inspect-models.mjs"
+    "inspect:models": "node scripts/inspect-models.mjs",
+    "inspect:cast": "node scripts/inspect-cast.mjs"
   },
   "dependencies": {
     "@fontsource/anton": "^6.0.0",

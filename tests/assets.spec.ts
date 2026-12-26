@@ -46,6 +46,13 @@ for (const [name, required] of [
       'BastionSlide',
       'Ferry',
       'FerrySlide',
+      'Beacon',
+      'Arc',
+      'Oriole',
+      'Slate',
+      'SlateGrip',
+      'Talon',
+      'Plume',
     ],
   ],
 ] as const) {

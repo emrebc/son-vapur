@@ -390,10 +390,11 @@ function ironSight(
   front: number,
   rear: number,
   top: number,
-  id: number
+  id: number,
+  integrated = false
 ) {
-  const design = id === 5 ? 'Vane' : id === 2 ? 'Bracket' : 'Crown'
-  if (!ornament(b, m, design, 0, top, rear, id === 3 ? 1.19 : id === 1 ? 0.896 : 1)) {
+  const design = id === 5 ? 'Vane' : id === 2 ? 'Bracket' : id === 1 ? 'Arc' : 'Crown'
+  if (!integrated && !ornament(b, m, design, 0, top, rear)) {
     b.box(m.dark, 0, top - 8, rear, 24, 4, 13, 1)
     for (const s of [-1, 1]) {
       b.box(m.steel, s * 7, top - 3.6, rear, 7, 7.2, 11, 1)
@@ -423,57 +424,180 @@ export function assemble(id: number, skin: number, held: boolean) {
   const stock = m.wood ?? m.rubber
   const base = rifle ? -49 : rev ? -33 : eagle ? -21 : -16
   // Contoured grip, palmswell, trigger guard, trigger shoe, release and pins.
+  const compact = id === 2
   body.panel(
     m.dark,
     rev ? 28 : 29,
-    [
-      [26, base + 5],
-      [-26, base + 5],
-      [-18, base - 28],
-      [-2, base - 99],
-      [34, base - 99],
-      [42, base - 94],
-      [34, base - 74],
-      [24, base - 28],
-    ],
+    rev
+      ? [
+          [23, base + 7],
+          [-23, base + 7],
+          [-26, base - 6],
+          [-16, base - 21],
+          [-8, base - 47],
+          [-7, base - 75],
+          [-12, base - 88],
+          [-8, base - 96],
+          [8, base - 102],
+          [32, base - 101],
+          [42, base - 93],
+          [43, base - 78],
+          [31, base - 52],
+          [23, base - 28],
+        ]
+      : compact
+        ? [
+            [25, base + 4],
+            [-27, base + 3],
+            [-18, base - 28],
+            [-2, base - 98],
+            [36, base - 96],
+            [32, base - 69],
+            [24, base - 33],
+          ]
+        : [
+            [26, base + 5],
+            [-26, base + 5],
+            [-18, base - 28],
+            [-2, base - 99],
+            [34, base - 99],
+            [42, base - 94],
+            [34, base - 74],
+            [24, base - 28],
+          ],
     3
   )
   for (const s of [-1, 1]) {
     body.panel(
       stock,
       5,
-      [
-        [18, base - 14],
-        [-13, base - 21],
-        [-1, base - 92],
-        [31, base - 92],
-        [35, base - 88],
-        [25, base - 51],
-      ],
+      rev
+        ? [
+            [17, base - 12],
+            [-15, base - 15],
+            [-6, base - 46],
+            [-4, base - 73],
+            [-8, base - 88],
+            [-4, base - 93],
+            [13, base - 97],
+            [30, base - 96],
+            [37, base - 90],
+            [37, base - 79],
+            [25, base - 51],
+          ]
+        : compact
+          ? [
+              [-19, base - 13],
+              [17, base - 11],
+              [31, base - 91],
+              [3, base - 94],
+              [-6, base - 58],
+            ]
+          : [
+              [18, base - 14],
+              [-13, base - 21],
+              [-1, base - 92],
+              [31, base - 92],
+              [35, base - 88],
+              [25, base - 51],
+            ],
       1,
       15 * s
     )
-    if (!rev)
+    if (eagle) {
+      // Polished medallion above a tapered, swept rubber inlay.
+      body.panel(
+        m.dark,
+        2.72,
+        [
+          [-10, base - 33],
+          [18, base - 29],
+          [27, base - 78],
+          [5, base - 83],
+        ],
+        0.84,
+        s * 16.83
+      )
+      for (let i = 0; i < 9; i++) {
+        body.box(m.rubber, 18.33 * s, base - 37 - i * 4.67, 6.17 + i * 0.94, 1.14, 2.43, 20, 0.51, -0.258)
+      }
+      body.cyl(m.steel, 18.42 * s, base - 25, 4, 7.25, 2.46, 'x', 12)
+      body.cyl(m.black, 19.54 * s, base - 25, 4, 5.93, 0.88, 'x', 12)
+      body.cyl(m.edge, 20.09 * s, base - 25, 4, 3.21, 0.71, 'x', 6)
+      body.cyl(m.dark, 20.55 * s, base - 25, 4, 1.77, 0.4, 'x', 6)
+    } else if (compact) {
+      body.panel(
+        m.dark,
+        1.76,
+        [
+          [-13, base - 26],
+          [15, base - 23],
+          [26, base - 82],
+          [3, base - 85],
+        ],
+        0.66,
+        s * 16.92
+      )
+      for (let j = 0; j < 15; j++) {
+        body.box(m.rubber, 17.91 * s, base - 30 - j * 3.47, 2.11 + j * 0.64, 1.08, 1.81, 21, 0.38, -0.13)
+      }
+      for (let j = 0; j < 3; j++) {
+        body.box(m.dark, 11.4 * s, base - 39 - j * 16.5, -14 + j * 3.53, 7.74, 6.2, 6.37, 2.33, -0.21)
+      }
+    } else if (!rev) {
       for (let i = 0; i < 13; i++)
         body.box(m.rubber, 17.5 * s, base - 31 - i * 4.5, 6 + i * 0.94, 1.3, 1.5, 28, 0.55, -0.17)
-    for (const j of [0, 1]) {
-      body.cyl(m.steel, 18 * s, base - 24 - j * 62, 1 + j * 19, 3, 1.3, 'x')
-      body.box(m.black, 18.7 * s, base - 24 - j * 62, 1 + j * 19, 0.5, 1, 4, 0, 0.53)
+      if (!rifle)
+        for (let i = 0; i < 3; i++)
+          body.box(m.dark, 17.95 * s, base - 56, 3 + 8 * i, 1.176, 53, 1.35, 0.422, -0.208)
     }
+    if (!compact)
+      for (const j of eagle ? [1] : [0, 1]) {
+        body.cyl(rev ? m.brass! : m.steel, 18 * s, base - 24 - j * 62, 1 + j * 19, 3, 1.3, 'x')
+        body.box(m.black, 18.7 * s, base - 24 - j * 62, 1 + j * 19, 0.5, 1, 4, 0, 0.53)
+      }
   }
   body.panel(
-    m.steel,
+    compact ? m.dark : m.steel,
     11,
-    [
-      [-69, base + 4],
-      [-65, base - 27],
-      [-55, base - 34],
-      [-8, base - 34],
-      [-8, base - 30],
-      [-54, base - 30],
-      [-61, base - 25],
-      [-61, base + 4],
-    ],
+    rev
+      ? [
+          [-69, base + 5],
+          [-68, base - 10],
+          [-64, base - 21],
+          [-52, base - 30],
+          [-37, base - 32],
+          [-16, base - 29],
+          [-8, base - 22],
+          [-8, base - 16],
+          [-19, base - 25],
+          [-37, base - 28],
+          [-50, base - 26],
+          [-60, base - 18],
+          [-63, base - 7],
+          [-63, base + 5],
+        ]
+      : compact
+        ? [
+            [-70, base + 4],
+            [-70, base - 28],
+            [-66, base - 32],
+            [-7, base - 32],
+            [-7, base - 28],
+            [-63, base - 28],
+            [-65, base - 26],
+            [-65, base + 4],
+          ]
+        : [
+            [-69, base + 4],
+            [-65, base - 27],
+            [-55, base - 34],
+            [-8, base - 34],
+            [-8, base - 30],
+            [-54, base - 30],
+            [-61, base - 25],
+            [-61, base + 4],
+          ],
     1
   )
   body.panel(
@@ -510,7 +634,18 @@ export function assemble(id: number, skin: number, held: boolean) {
       ],
       2
     )
-    ornament(body, m, 'Collar', 0, 0, 0, eagle ? 1.035 : 1)
+    const heel = eagle ? 'Plume' : compact ? 'SlateGrip' : 'Collar'
+    const rearBody = ornament(body, m, heel, 0, 0, 0)
+    if (compact) {
+      for (const s of [-1, 1]) {
+        body.box(m.dark, 15.22 * s, -16.33, -93, 2.17, 4.94, 68, 1.036)
+        body.box(m.steel, 16.22 * s, -16.33, -83, 1.65, 2.622, 25, 0.784)
+      }
+      mag.box(m.rubber, 0, -120, 17, 37, 10, 54, 2.974)
+    } else if (eagle) {
+      mag.box(m.rubber, 0, -120, 18, 37, 12, 53, 3.82)
+      for (const s of [-1, 1]) mag.box(m.steel, 18.35 * s, -121, 18, 1.33, 3.65, 41, 0.63)
+    }
     if (id === 0) {
       // Flush weapon light with retaining ring, heat fins and grip switches.
       body.box(m.dark, 0, -29, -108, 31, 14, 68, 2.5)
@@ -533,16 +668,38 @@ export function assemble(id: number, skin: number, held: boolean) {
     body.cyl(m.dark, 0, -12, z + 4, 4.25, 11)
     const width = eagle ? 36 : id === 2 ? 27 : 31,
       top = sight - 9
-    bolt.box(
-      m.paint,
-      0,
-      eagle ? 4 : 2,
-      (z + 31) / 2,
-      width,
-      eagle ? 27 : top + 12,
-      27 - z,
-      eagle ? 6 : id === 2 ? 1.5 : 3.7
-    )
+    if (eagle) {
+      // Broad front shoulders taper into the polished back of the slide.
+      const profile = new T.Shape(
+        [
+          [-17, -8],
+          [-18, -6],
+          [-18, 9],
+          [-10, 17.5],
+          [10, 17.5],
+          [18, 9],
+          [18, -6],
+          [17, -8],
+        ].map(([x, y]) => new T.Vector2(x, y))
+      )
+      bolt.put(
+        m.paint,
+        new T.ExtrudeGeometry(profile, {
+          depth: 25 - z,
+          bevelThickness: 0.93,
+          bevelSize: 0.46,
+          bevelSegments: 3,
+        }),
+        0,
+        0,
+        z + 1.15
+      )
+    } else {
+      bolt.box(m.paint, 0, 2, (z + 31) / 2, width, top + 12, 27 - z, compact ? 1.5 : 3.7)
+    }
+    const rearSkin = eagle ? 'Talon' : compact ? 'Slate' : 'Cap'
+    const integrated = ornament(bolt, m, rearSkin, 0, 0, 0)
+    if (id === 0) ornament(bolt, m, 'Beacon', 0, 0, 0)
     if (id === 0)
       for (let i = 0; i < 6; i++) {
         bolt.box(m.dark, 0, top + 1, z + 17 + i * 8, 13, 1.3, 4, 1)
@@ -557,45 +714,43 @@ export function assemble(id: number, skin: number, held: boolean) {
     }
     for (const s of [-1, 1]) {
       bolt.box(m.edge, s * (width / 2 - 3), top - 1.4, -57, 0.8, 0.6, 128, 0.2)
-      bolt.cyl(m.dark, s * (width / 2 + 0.1), 5, -24, 2.1, 1, 'x')
-      bolt.cyl(m.edge, s * (width / 2 + 0.65), 5, -24, 0.95, 0.4, 'x')
-      bolt.box(m.edge, s * 7.5, 10, 30, 7, 0.6, 1.5, 0.22)
+      if (!compact && !eagle) bolt.box(m.edge, s * 7.5, 10, 30, 7, 0.6, 1.5, 0.22)
       body.box(m.black, s * 16, -19, -21, 3, 7, 22, 1, -0.13)
       for (let j = 0; j < 5; j++) body.box(m.steel, s * 17.5, -19, -23 + j * 2, 1, 4, 1, 0.25)
     }
-    if (!ornament(bolt, m, 'Cap', 0, 0, 0, (width - 7) / 24, eagle ? 1.13 : 1)) {
+    if (!integrated) {
       bolt.box(m.black, 0, 2, 30, width - 7, 18, 3, 1)
       bolt.box(m.steel, 0, 3, 31.5, width - 10, 15, 3, 1)
       for (let i = 0; i < 6; i++) bolt.box(m.dark, 0, -2 + i * 2, 33, 13, 1, 1)
     }
     for (const s of [-1, 1]) {
-      for (let j = 0; j < (id === 2 ? 1 : 2); j++)
-        for (let i = 0; i < (j ? 6 : 9); i++) {
-          const offset = j ? z + 16 : -14
+      for (let j = 0; j < (id === 0 ? 2 : 1); j++)
+        for (let i = 0; i < (j ? 6 : eagle ? 7 : 9); i++) {
+          const offset = j ? z + 16 : eagle ? -47 : -14
           bolt.box(
             m.dark,
             (s * width) / 2,
-            eagle ? 4 : 1.5,
-            offset + i * 4,
+            eagle ? 2 : 1.5,
+            offset + i * (eagle ? 5.38 : 4),
             1.3,
-            18,
-            1.75,
+            eagle ? 14 : 18,
+            eagle ? 2.58 : 1.75,
             0.48,
-            id === 2 ? 0 : 0.29
+            compact ? 0 : eagle ? -0.31 : 0.29
           )
         }
       bolt.put(
         m.marking,
         new T.PlaneGeometry(eagle ? 63 : 43, 9).rotateY((s * pi) / 2),
-        s * (width / 2 + 0.1),
-        2,
-        eagle ? -116 : -82
+        s * (width / 2 + (eagle ? 1.1 : compact ? 0.1 : 1.04)),
+        1.78,
+        eagle ? -112 : -82
       )
       body.box(m.steel, s * 15.4, -18, -22, 4, 7, 26, 1.8, -0.13)
       body.cyl(m.dark, s * 15.5, -18, 12, 4.4, 4, 'x')
       body.cyl(m.dot, s * 17.8, -18, 12, 1.3, 0.7, 'x')
     }
-    if (id !== 2) {
+    if (!compact && (!eagle || !rearBody)) {
       if (!ornament(body, m, 'Spur', 0, 0, 0)) {
         body.panel(
           m.dark,
@@ -631,7 +786,7 @@ export function assemble(id: number, skin: number, held: boolean) {
       }
       for (let i = 0; i < 11; i++) bolt.box(m.steel, 0, top + 1.5, z + 25 + i * 10, 20, 4, 6, 0.7)
     }
-    ironSight(bolt, m, z + 9, 18, sight, id)
+    ironSight(bolt, m, z + 9, 18, sight, id, eagle && integrated)
   } else if (rev) {
     // The cylinder is built about its own axis, offset below the bore.
     body.panel(
@@ -665,6 +820,11 @@ export function assemble(id: number, skin: number, held: boolean) {
     )
     body.box(m.steel, 0, 0, 20, 14, 26, 7, 2)
     ornament(body, m, 'Heel', 0, 0, 0)
+    ornament(body, { ...m, edge: m.brass! }, 'Oriole', 0, 0, 0)
+    for (const end of [z + 3, z + 14, -96]) {
+      body.cyl(m.dark, 0, 0, end, 14.94, 3.85)
+      body.cyl(m.brass!, 0, 0, end + 1.72, 15.11, 0.96)
+    }
     for (const s of [-1, 1]) {
       body.cyl(m.steel, 16 * s, -8, -3, 5, 4, 'x')
       body.box(m.steel, s * 18, -7, -2, 4, 9, 15, 2, -0.33)
@@ -676,7 +836,7 @@ export function assemble(id: number, skin: number, held: boolean) {
     body.cyl(m.black, 0, 0, z, 7, 2)
     body.box(m.paint, 0, 14, (z - 76) / 2, 16, 6, -z - 76, 1.4)
     for (let i = 0; i < 10; i++) body.box(m.dark, 0, 14, z + 19 + i * 13, 16.5, 4, 9)
-    if (!ornament(body, m, 'Spur', 0, 11.75, -7, 1.1, 1.12)) {
+    if (!ornament(body, { ...m, edge: m.brass! }, 'Spur', 0, 8.38, -7, 1.05, 0.996)) {
       body.panel(
         m.steel,
         9,

@@ -221,6 +221,16 @@ export class Part {
       for (let j = 0; j < 3; j++) this.tint[i + j] *= scale
     }
   }
+  // Pack the skin into the same portrait tile for the face and neck.
+  skinPatch(style: number) {
+    const x = (style % 4) + 0.188,
+      y = Math.floor(style / 4) + 0.188
+    for (let j = 0; j < this.uv.length; j += 2) {
+      this.uv[j] = (this.uv[j] + x) * 0.25
+      this.uv[j + 1] = (this.uv[j + 1] + y) * 0.25
+    }
+    return this
+  }
   get vertexCount() {
     return this.pos.length / 3
   }
@@ -302,6 +312,8 @@ export function wornFabric() {
   })
 }
 
+const maturity = [0.37, 0.12, 0.51, 0.74, 0.2, 0.25, 0.075, 0.86, 0.98, 0.56, 0.41, 0.61, 0.37, 0.81]
+
 // A different BRDF and pore field for skin. Avoid the woven cloth normals
 // across nose and cheek, and retain fine veins under a moving torch.
 export function infectedSkin() {
@@ -322,28 +334,70 @@ export function infectedSkin() {
     pixels.data.set([v + spot * 24, v - spot * 36, v - 8 * patch - spot * 26, 255], i * 4)
   }
   c.putImageData(pixels, 0, 0)
-  for (let i = 0; i < 130; i++) {
-    let x = rng() * 512,
-      y = rng() * 512
-    const j = 0.024 - 0.048 * rng(),
-      a = rng() * Math.PI * 2
-    c.beginPath()
-    c.moveTo(x, y)
-    for (let k = 0; k < 12; k++) {
-      const theta = a + j * k + 0.72 * (rng() - 0.5)
-      x += Math.cos(theta) * (3 + rng() * 5)
-      y += Math.sin(theta) * (2 + rng() * 6)
-      c.lineTo(x, y)
-      if (k === 5) {
-        c.lineTo(x + 8 * Math.cos(theta + 1), y + 8 * Math.sin(theta + 1))
-        c.moveTo(x, y)
+  // Share one material across the cast. A rotated pore field, individual
+  // capillaries and age spots occupy one tile per face, including bosses.
+  const atlas = document.createElement('canvas')
+  const tile = 384
+  atlas.width = atlas.height = 4 * tile
+  const ink = atlas.getContext('2d')!
+  for (let style = 0; style < 16; style++) {
+    const r = createSeededRandom(972 + 2093 * style)
+    const age = maturity[style] ?? 0.25
+    ink.save()
+    ink.translate((style % 4) * tile, (3 - Math.floor(style / 4)) * tile)
+    ink.beginPath()
+    ink.rect(0, 0, tile, tile)
+    ink.clip()
+    ink.save()
+    ink.translate(tile / 2, tile / 2)
+    ink.rotate(style * 2.4)
+    ink.drawImage(canvas, -0.71 * tile, -0.71 * tile, 1.42 * tile, 1.42 * tile)
+    ink.restore()
+    const vein = (x: number, y: number, angle: number, steps: number, length: number, width: number) => {
+      ink.lineWidth = width
+      ink.beginPath()
+      ink.moveTo(x, y)
+      const bend = 0.096 * r() - 0.048
+      for (let j = 0; j < steps; j++) {
+        angle += bend + 0.48 * (r() - 0.5)
+        const theta = angle + 0.46 * (r() - 0.5)
+        x += Math.cos(theta) * length
+        y += Math.sin(theta) * length
+        ink.lineTo(x, y)
+        if (j === 4 && steps > 8) {
+          ink.stroke()
+          vein(x, y, theta + (r() < 0.5 ? 1 : -1) * 0.7, 4 + Math.floor(3 * r()), length * 0.77, width * 0.65)
+          ink.lineWidth = width
+          ink.beginPath()
+          ink.moveTo(x, y)
+        }
       }
+      ink.stroke()
     }
-    c.strokeStyle = i % 2 ? 'rgba(52,29,48,.28)' : 'rgba(85,29,29,.32)'
-    c.lineWidth = 0.36 + rng() * 0.83
-    c.stroke()
+    for (let i = 0; i < 98; i++) {
+      ink.strokeStyle = i % 2 ? 'rgba(55,28,42,.24)' : 'rgba(90,34,31,.25)'
+      vein(r() * tile, r() * tile, tau * r(), 8 + Math.floor(7 * r()), 2 + r() * 2.9, 0.23 + 0.47 * r())
+    }
+    // Frontal capillaries grow inward from a different temple on each face.
+    const side = style % 2 ? -1 : 1
+    ink.strokeStyle = 'rgba(60,34,37,.27)'
+    vein(
+      tile * (0.5 + side * (0.027 + 0.087 * r())),
+      tile * (0.385 - 0.046 * r()),
+      -Math.PI * (0.5 + 0.17 * side),
+      13,
+      3.45,
+      0.54 + age * 0.35
+    )
+    for (let i = 0; i < 100 + age * 370; i++) {
+      ink.fillStyle = i % 2 ? 'rgba(104,54,35,.21)' : 'rgba(147,81,58,.22)'
+      ink.beginPath()
+      ink.arc(r() * tile, r() * tile, 0.26 + r() ** 2 * (1 + age * 1.1), 0, tau)
+      ink.fill()
+    }
+    ink.restore()
   }
-  const map = new T.CanvasTexture(canvas)
+  const map = new T.CanvasTexture(atlas)
   map.wrapS = map.wrapT = T.RepeatWrapping
   map.colorSpace = T.SRGBColorSpace
   return new T.MeshStandardMaterial({
@@ -426,7 +480,7 @@ const profile = [
   [0.134, 0.036, 0.029, -0.055],
   [0.141, 0.001, -0.012, -0.014],
 ]
-function shape(y: number) {
+function cranialSection(y: number) {
   let j = 1
   while (j < profile.length - 1 && y > profile[j][0]) j++
   const a = profile[j - 1],
@@ -451,7 +505,21 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     eyes = new Part(),
     jaw = new Part()
   const rng = createSeededRandom(style * 29 + 173)
-  const hair = [0x282220, 0x463126, 0x1d1618, 0x433f39, 0x654736, 0x191b1e][style % 6]
+  const age = maturity[style]
+  const hair = [
+    0x201918, 0x463126, 0x332724, 0x51493e, 0x704632, 0x17171b, 0x36211c, 0x594937, 0x8c8781, 0x42352e,
+    0x623922, 0x242122, 0x242322, 0x61574d,
+  ][style]
+  const browTone = new T.Color(hair).multiplyScalar(style === 8 ? 0.25 : style === 3 ? 0.65 : 0.88)
+  // Frontal slope and vault fullness are applied below the hair too.
+  function shape(y: number) {
+    const upper = blend((y - 0.027) / 0.08)
+    const shift = [-0.003, 0.004, 0.003, -0.006, 0.002, -0.004, 0.005, 0.001, -0.009][style % 9]
+    const section = cranialSection(y + shift * upper * blend((0.141 - y) / 0.049))
+    section.front += shift * upper
+    section.back += shift * upper
+    return section
+  }
   const hasHair = style % 5 !== 2 && (boss < 0 || boss === 1)
   const roots = new T.Color(hair),
     pale = new T.Color(skin)
@@ -487,8 +555,8 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     [0.83, 1.05, -0.011, -0.002, 0.21, 1.14, 0.0029],
   ][style % 9]
   const noseCenter = (y: number) => twist * bell(y - tipY, 0.022) - 0.0017 * Math.sin(style + 78 * y)
-  const stubble = style === 0 || style === 3 || style === 8 || style === 9 || boss === 4
-  const woundSide = style % 2 ? -1 : 1
+  const stubble = style === 0 || style === 2 || style === 3 || style === 8 || style === 9 || boss === 4
+  const woundSide = style % 2 || style === 8 ? -1 : 1
   const socketY = (x: number) => 0.014 + (slant * x) / 0.084 + 0.081 * Math.abs(x)
   const mouthY = (x: number) =>
     -0.044 -
@@ -498,12 +566,58 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     0.0009 * Math.cos(style * 1.35 + 118 * x)
   const opening = (x: number) =>
     gap * (1 - 0.23 * Math.sin(84 * x + style)) * Math.sqrt(clamp01(1 - (Math.abs(x) / mouthWidth) ** 2.23))
-  const width = (y: number) => breadth + (jawWidth - breadth) * blend((-0.013 - y) / 0.068)
-  const scarX = ((style * 3) % 5) * 0.006 + 0.031
-  const scarY = [-0.014, 0.042, -0.046, -0.001, 0.015, -0.023][style % 6]
+  const vault = [0.01, 0.035, -0.046, -0.079, 0.04, 0.013, -0.033, 0.046, -0.066][style % 9]
+  const width = (y: number) =>
+    breadth + (jawWidth - breadth) * blend((-0.013 - y) / 0.068) + vault * bell(y - 0.091, 0.036)
+  // Separate lesions: location, angular slope and radius in metres.
+  const [scarX, scarY, scarSlope, scarWidth, scarLength] = [
+    [0.033, -0.012, 0.32, 0.01, 0.024],
+    [0.05, 0.041, 0.26, 0.008, 0.022],
+    [0.049, -0.044, -0.13, 0.018, 0.018],
+    [0.044, -0.007, -0.52, 0.007, 0.015],
+    [0.041, 0.018, 0.35, 0.009, 0.026],
+    [0.039, -0.026, 0.65, 0.016, 0.022],
+    [0.045, -0.012, -0.47, 0.005, 0.021],
+    [0.032, 0.049, -0.24, 0.014, 0.023],
+    [0.031, 0.052, 0.68, 0.0045, 0.032],
+  ][style % 9]
+  const scarCenter = (y: number) => scarX + scarSlope * (y - scarY) + 0.0026 * Math.sin(169 * y + style)
   const lesion = (x: number, y: number) =>
-    bell(x * woundSide - scarX + Math.sin(169 * y) * 0.003, 0.008 + 0.004 * (style % 3)) *
-    bell(y - scarY, 0.026)
+    bell(x * woundSide - scarCenter(y), scarWidth) * bell(y - scarY, scarLength)
+  const [browBase, arc, skew, browSize] = [
+    [0.031, 0.008, 0.003, 0.0048],
+    [0.033, 0.007, -0.003, 0.0026],
+    [0.03, 0.004, -0.002, 0.0053],
+    [0.033, 0.0022, 0.005, 0.0046],
+    [0.032, 0.009, -0.002, 0.0028],
+    [0.032, 0.004, -0.004, 0.0035],
+    [0.035, 0.007, 0.002, 0.0023],
+    [0.031, 0.003, 0.002, 0.005],
+    [0.031, 0.01, -0.006, 0.0047],
+  ][style % 9]
+  const browY = (x: number) =>
+    browBase +
+    arc * Math.sin((Math.abs(x) - 0.012) * 67) +
+    (skew * x) / 0.055 +
+    0.0011 * Math.sin(style * 9 + x * 102)
+  const splitBrow = (x: number) =>
+    style === 8 && x < 0
+      ? bell(x + 0.022, 0.004)
+      : style === 2 && x > 0
+        ? bell(x - 0.041, 0.003)
+        : style === 6 && x < 0
+          ? bell(x + 0.032, 0.002)
+          : 0
+  const hairRoot = (x: number, y: number) => {
+    const a = Math.abs(x)
+    const upperLip = mouthY(x) + opening(x)
+    const moustache = bell(y - upperLip - 0.0055, 0.0048) * blend((0.028 - a) / 0.009) * blend(a / 0.004)
+    const jaw = blend((-0.044 - y + 0.032 * blend((a - 0.031) / 0.026)) / 0.022)
+    const patch = bell(x, 0.019) * blend((-0.063 - y) / 0.011)
+    if (style === 2) return moustache * 0.87
+    if (style === 8) return Math.max(moustache * 0.96, patch * 0.81)
+    return Math.max(moustache * (style === 3 ? 0.89 : 0.46), jaw * (style === 3 ? 0.83 : 0.59))
+  }
   // Sculpt sockets, maxilla, hooked bridge, mouth and scars on one continuous
   // skin. This keeps teeth behind the lips as the mandible descends.
   function contour(x: number, y: number) {
@@ -522,7 +636,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     const groove = bell(Math.abs(noseX) / noseSize - 0.0121, 0.0027) * bell(height - 0.004, 0.0049)
     const ala = bell(Math.abs(noseX) / noseSize - 0.018, 0.0035) * bell(height + 0.0005, 0.007)
     const nostril = bell(Math.abs(noseX) / noseSize - 0.0083, 0.0035) * bell(height + 0.0067, 0.0015)
-    const arch = bell(y - 0.031 - a * 0.18, 0.009) * bell(a - eyesApart, 0.024)
+    const arch = bell(y - browY(x), 0.009) * bell(a - eyesApart, 0.024)
     const temple = bell(a - 0.068, 0.014) * bell(y - 0.019, 0.024)
     const malar = bell(a - 0.046, 0.019) * bell(y + 0.004, 0.014)
     const hollow = bell(a - 0.049, 0.015) * bell(y + 0.033, 0.022)
@@ -530,7 +644,14 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     const lids = bell(y - ey + 0.011 + (a - eyesApart) * 0.1, 0.003) * bell(a - eyesApart, 0.018)
     const cheek = bell(a - 0.032, 0.024) * bell(y + 0.018, 0.017)
     const chin = bell(x, 0.029) * bell(y + 0.082, 0.011)
-    const browFold = bell(y - 0.054, 0.015) * Math.sin(481 * y + 0.52 * Math.sin(x * 127)) * 0.00062
+    const wrinkle =
+      (y - (0.05 + 0.0028 * Math.sin(style * 4))) * (451 + 54 * (style % 4)) +
+      0.68 * Math.sin(x * 117 + style) +
+      0.44 * Math.cos(83 * x)
+    const ageLine = bell(y - 0.062, 0.022) * bell(a, 0.053) * Math.sin(wrinkle)
+    const browFold = ageLine * (0.00014 + 0.00096 * age)
+    const crowsFeet =
+      bell(a - 0.055, 0.012) * bell(y - ey, 0.011) * Math.cos(720 * (y - ey) + Math.sin(96 * a + style))
     const m = y - mouthY(x),
       g = opening(x)
     const corner = blend((mouthWidth + 0.005 - a) / 0.011)
@@ -543,7 +664,8 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     const philtrum = bell(a - 0.004, 0.003) * bell(y + 0.026, 0.006)
     const scar = lesion(x, y)
     const dz =
-      browFold -
+      browFold +
+      age * 0.00081 * crowsFeet -
       0.0027 * scar -
       0.015 * orb +
       prominence * nasal +
@@ -554,13 +676,13 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       0.007 * arch -
       0.004 * temple +
       0.01 * malar -
-      0.009 * hollow +
+      (0.006 + 0.005 * age) * hollow +
       0.004 * lip -
       0.005 * cornerFold -
       0.0021 * lowerFold -
       0.026 * mouth +
       0.0003 * ala -
-      0.003 * fold +
+      (0.0021 + 0.0024 * age) * fold +
       0.003 * lids +
       0.002 * cheek +
       0.006 * chin +
@@ -570,6 +692,8 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       0.003 * bell(y + 0.065, 0.005) * bell(x, 0.023)
     return {
       dz,
+      ageLine,
+      crowsFeet,
       ala,
       nostril,
       orb,
@@ -594,16 +718,28 @@ export function skull(style: number, skin: number, boss: number, far = false) {
   }
   const hairline = (a: number) => {
     const front = blend((Math.cos(a) - 0.26) / 0.64)
-    return (
+    const fringe = [-0.009, 0.001, 0, 0.014, -0.004, -0.027, -0.002, 0, 0.027][style % 9]
+    const widow =
+      style === 0
+        ? -0.013 * bell(a + 0.18, 0.27)
+        : style === 8
+          ? 0.015 * bell(Math.abs(a) - 0.51, 0.31)
+          : style === 5
+            ? 0.008 * Math.cos(9 * a)
+            : 0
+    return Math.min(
+      0.133,
       -0.008 +
-      0.012 * Math.cos(a) +
-      front *
-        (0.085 +
-          0.009 * Math.sin(style) +
-          (0.011 + 0.007 * Math.cos(style * 4)) * bell(Math.abs(a) - 0.64, 0.215) -
-          0.003 * Math.cos(6 * a + style) +
-          0.002 * Math.sin(28 * a + style)) -
-      0.013 * bell(Math.abs(a) - 1.24, 0.12)
+        0.012 * Math.cos(a) +
+        front *
+          (0.085 +
+            fringe +
+            widow +
+            0.003 * Math.sin(style) +
+            (0.011 + 0.007 * Math.cos(style * 4)) * bell(Math.abs(a) - 0.64, 0.215) -
+            0.003 * Math.cos(6 * a + style) +
+            0.002 * Math.sin(28 * a + style)) -
+        0.013 * bell(Math.abs(a) - 1.24, 0.12)
     )
   }
   const compress = 0.171 + 0.051 * Math.sin(style * 11.4)
@@ -623,6 +759,8 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       let z = (sh.front + sh.back + (sh.front - sh.back) * t) / 2
       const {
         dz,
+        ageLine,
+        crowsFeet,
         ala,
         nostril,
         orb,
@@ -656,14 +794,10 @@ export function skull(style: number, skin: number, boss: number, far = false) {
         .lerp(socket, front * clamp01(orb * 1.15))
         .lerp(clot, front * clamp01(mottling * (0.18 + grain) + 0.7 * scar + 0.69 * pit))
         .lerp(inside, front * clamp01(pit * 0.91))
-      const brow =
-        0.0325 + 0.0067 * Math.sin((Math.abs(x) - 0.015) * 67) + slant * x * 12 + Math.sin(style * 27) * 0.001
-      const taper = bell(Math.abs(x) - 0.033, 0.019)
-      shade.lerp(roots, front * bell(y - brow, 0.0033) * taper * (0.63 + grain * 0.52))
-      if (stubble && y < -0.01) {
-        const beard = blend((-0.033 - y + 0.027 * blend((Math.abs(x) - 0.034) / 0.039)) / 0.026)
-        shade.lerp(roots, beard * front * (0.58 + grain * 1.04))
-      }
+      const taper = bell(Math.abs(x) - 0.033, 0.019) * (1 - splitBrow(x))
+      shade.lerp(bruise, front * age * clamp01(-ageLine * 0.28 - crowsFeet * 0.26))
+      shade.lerp(browTone, front * bell(y - browY(x), browSize) * taper * (0.75 + grain * 0.48))
+      if (stubble && y < -0.01) shade.lerp(browTone, front * hairRoot(x, y) * (0.74 + grain * 0.56))
       const nasalX = Math.abs(x - noseCenter(y)) / noseSize
       const height = y - tipY
       const plane = height > 0 ? (height * 0.044) / (0.033 - tipY) : height
@@ -826,19 +960,15 @@ export function skull(style: number, skin: number, boss: number, far = false) {
           3
         )
       }
-      for (let i = 0; i < 53; i++) {
-        const x = s * (0.012 + 0.042 * rng()),
-          y =
-            0.0299 +
-            0.0067 * Math.sin((Math.abs(x) - 0.015) * 67) +
-            rng() * 0.0047 +
-            slant * x * 12 +
-            Math.sin(style * 27) * 0.001
-        const dx = s * (0.002 + rng() * 0.005),
-          dy = 0.0017 + Math.cos(Math.abs(x) * 75) * 0.002
+      for (let i = 0; i < 58; i++) {
+        const x = s * (0.011 + 0.043 * rng())
+        const y = browY(x) + (rng() - 0.53) * browSize * 1.29
+        const dx = s * (0.0017 + 0.0042 * rng())
+        const dy = 0.0014 + Math.cos(Math.abs(x) * 75) * 0.002 + skew * s * 0.18
+        if (splitBrow(x + dx) > 0.23) continue
         f.cord(
-          i % 4 ? hair : 0x523e36,
-          0.000446,
+          i % 5 ? browTone.getHex() : age > 0.7 ? 0x827569 : 0x523e36,
+          0.00024 + browSize * 0.044,
           [
             [x, y, zAt(x, y) + 0.0004],
             [x + dx, y + dy, zAt(x + dx, y + dy) + 0.0006],
@@ -874,35 +1004,47 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     }
   }
   if (stubble && !far) {
-    const beardRng = createSeededRandom(style * 51 + 27)
-    for (let i = 0; i < 451; i++) {
-      const x = (beardRng() - 0.5) * 0.122,
-        scanY = -0.016 - beardRng() * 0.081,
-        y = scanY + Math.max(0, -0.066 - scanY) * compress
-      const moustache = y < -0.022 && y > -0.034 && Math.abs(x) < 0.024
-      if (Math.abs(x) > shape(y).rx * width(y) * 0.93) continue
-      if (!moustache && y > -0.066 + 0.05 * blend((Math.abs(x) - 0.019) / 0.039)) continue
+    // Short whiskers follow the surface and the upper lip. Jitter the
+    // pigment, emergence angle and density instead of a row of black rods.
+    const r = createSeededRandom(style * 51 + 27)
+    const pigment = new T.Color()
+    const attempts = style === 3 ? 1540 : style === 8 ? 1170 : 840
+    for (let i = 0; i < attempts; i++) {
+      const moustache = style === 2 || i < (style === 8 ? 420 : style === 3 ? 246 : 92)
+      const x = (r() - 0.5) * (moustache ? 0.056 : style === 8 ? 0.048 : 0.123)
+      const scanY = moustache ? mouthY(x) + opening(x) + 0.003 + 0.0065 * r() : -0.017 - r() * 0.078
+      const y = scanY + Math.max(0, -0.066 - scanY) * compress
+      if (Math.abs(x) > shape(scanY).rx * width(scanY) * 0.895 || r() > hairRoot(x, scanY)) continue
+      if (!moustache && Math.abs(scanY - mouthY(x)) < opening(x) + 0.006) continue
       const z = zAt(x, scanY)
-      const length = (style === 3 ? 0.009 : 0.004) * beardRng()
+      const length =
+        style === 8 ? 0.003 + 0.004 * r() : style === 3 ? 0.002 + 0.002 * r() : 0.001 + 0.0022 * r()
+      const dir = moustache ? Math.sign(x) * (0.34 + 0.76 * r()) : (r() - 0.5) * 1.21 - 0.15 * Math.sign(x)
+      const dx = length * Math.sin(dir),
+        dy = -length * Math.cos(dir)
+      const fuzz = 0.00047 + 0.00053 * r(),
+        curl = 0.00066 * (r() - 0.5)
+      pigment.setHex(style === 8 ? 0x918377 : style === 3 ? 0x51362b : style === 2 ? 0x30231e : hair)
+      pigment.multiplyScalar(0.31 + 1.27 * r())
       f.cord(
-        hair,
-        0.00052,
+        pigment.getHex(),
+        0.000104 + r() * 0.000156,
         [
-          [x, y, z - 0.00042],
-          [x - 0.00074, y - length * 0.56, z + 0.00126],
-          [x - 0.0017, y - length, z + 0.00194],
+          [x, y, z - 0.00038],
+          [x + dx * 0.44 + curl, y + dy * 0.46, z + fuzz],
+          [x + dx, y + dy, z + fuzz * 1.31],
         ],
-        0.07,
+        0.11,
         3
       )
     }
   }
   if (!far) {
     for (let i = 0; i < 84; i++) {
-      const x = (scarX + (rng() - 0.5) * 0.036) * woundSide,
-        y = scarY + (rng() - 0.5) * 0.063
+      const y = scarY + (rng() - 0.5) * scarLength * 2.31
+      const x = (scarCenter(y) + (rng() - 0.5) * scarWidth * 2.28) * woundSide
       if (Math.abs(x) > 0.058 || Math.abs(y - 0.017) < 0.008 || y < -0.071) continue
-      const size = 0.00039 + 0.00183 * rng() ** 3
+      const size = 0.00033 + (style === 8 ? 0.00089 : 0.00152) * rng() ** 3
       f.oval(
         i % 4 ? blood : 0x37171b,
         x,
@@ -1059,16 +1201,41 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     hat.loft(
       cap,
       [
-        [0.06, 0.101, 0.115, -0.009],
+        [0.067, 0.103, 0.115, -0.009],
+        [0.075, 0.111, 0.121, -0.009],
         [0.083, 0.114, 0.124, -0.009],
+        [0.095, 0.1135, 0.124, -0.01],
         [0.108, 0.111, 0.122, -0.011],
+        [0.122, 0.106, 0.119, -0.013],
         [0.136, 0.099, 0.115, -0.015],
+        [0.149, 0.09, 0.103, -0.015],
+        [0.16, 0.081, 0.091, -0.015],
         [0.168, 0.072, 0.08, -0.015],
+        [0.176, 0.055, 0.063, -0.015],
         [0.181, 0.039, 0.046, -0.015],
         [0.185, 0.005, 0.005, -0.015],
       ],
       0.00057,
       far ? 16 : 40
+    )
+    // Roll the fabric under the crown and into the scalp. A separate
+    // open cylinder leaves a thin triangular gap at grazing angles.
+    hat.loft(
+      0x302826,
+      [
+        [0.066, 0.056, 0.066, -0.009],
+        [0.059, 0.076, 0.091, -0.009],
+        [0.057, 0.09, 0.104, -0.009],
+        [0.057, 0.098, 0.111, -0.009],
+        [0.058, 0.101, 0.114, -0.009],
+        [0.061, 0.104, 0.116, -0.009],
+        [0.068, 0.108, 0.12, -0.009],
+        [0.073, 0.111, 0.122, -0.009],
+        [0.075, 0.111, 0.122, -0.009],
+        [0.076, 0.108, 0.119, -0.009],
+      ],
+      0.00013,
+      far ? 20 : 56
     )
     hat.oval(cap, 0, 0.075, 0.092, 0.105, 0.007, 0.086, 0, far ? 12 : 30)
     if (!far) {
@@ -1088,15 +1255,6 @@ export function skull(style: number, skin: number, boss: number, far = false) {
         hat.cord(0xb59773, 0.00044, [top(a - 0.03), top(a + 0.03)], 1, 4)
       }
       hat.oval(0x493f38, 0, 0.185, -0.015, 0.009, 0.003, 0.009)
-      hat.loft(
-        0x302826,
-        [
-          [0.064, 0.106, 0.118, -0.009],
-          [0.072, 0.112, 0.122, -0.009],
-        ],
-        0.00056,
-        32
-      )
     }
     hat.oval(0x302f2b, 0, 0.115, 0.108, 0.031, 0.031, 0.012, 0, far ? 10 : 24)
     badge(0.115, 0.122, 0.024)
@@ -1236,5 +1394,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       }
     }
   }
+  f.skinPatch(style)
+  jaw.skinPatch(style)
   return { f, eyes, jaw, locks, wisps, hat, metal, upperStart, jawWeight }
 }

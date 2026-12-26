@@ -5,10 +5,12 @@ Kaynak sahneler Blender 5.3.1 ile üretildi ve tekrar açılarak denetlendi. Oyu
 | Düzenlenecek dosya | İçeriği | Oyunun kullandığı veri |
 | --- | --- | --- |
 | `art/blender/face.blend` | Kulak kıvrımları ve burnun üzerinde çalışılabilen kontrol geometrisi | `src/faceGeometry.ts` içinde 57 × 79 örnekten oluşan kabartma ve kulak için iki ayrıntı düzeyi |
-| `art/blender/armory.blend` | Silahlarda kullanılan on altı mekanik ayrıntı grubu. İki ayrı tüfek gövdesi, hareketli üst parçalar, gez, arpacık, ayar kadranı, horoz ve bağlantılar | `public/models/armory.glb` |
+| `art/blender/armory.blend` | Silahlarda kullanılan 23 mekanik ayrıntı grubu. İki ayrı tüfek gövdesi, hareketli üst parçalar, gez, arpacık, ayar kadranı, horoz ve bağlantılar | `public/models/armory.glb` |
 | `art/blender/gloves.blend` | Tetik eli, tabanca ve uzun silah destek eli için ayrı kumaş katları, dikişler, koruyucular ve bilek parçaları | `public/models/gloves.glb` |
 
-Bu sahneler oyundaki yakın plan ayrıntıları içerir. Başın tamamı, mimari, temel silah gövdeleri, ellerin pozları ve animasyonları Three.js tarafında oluşturulur. Geometriyi bütün bir sahne olarak Blender'a taşıma gereği yoktur.
+Son denetimde silah sahnesi 146.808, yüz sahnesi 156.200 ve üç ayrı el pozunun bulunduğu eldiven sahnesi 160.680 üçgen içeriyordu. Düzenleyicideki bu toplam, geçici çalışma parçalarını ve farklı modelleri birlikte sayar.
+
+Bu sahneler oyundaki yakın plan ayrıntılarını içerir. Tam başın birleştirilmesi, mimari, silah gövdelerinin kalan parçaları, ellerin pozları ve animasyonları Three.js tarafında oluşturulur. Geometriyi bütün bir sahne olarak Blender'a taşıma gereği yoktur.
 
 ## Düzenleme
 
@@ -33,7 +35,7 @@ npx playwright test tests/assets.spec.ts
 npm run build
 ```
 
-İlk adım eksik bağlantıları, geçersiz koordinatları, sıfır alanlı üçgenleri ve boş sahneleri denetler. Sonuç `artifacts/blender.json` dosyasına yazılır. İkinci adım dışa aktarılmış dosyaları Three.js ile okur. Görsel karşılaştırma için `npm run dev` açıkken ayrı terminalde `npm run inspect:models` çalıştır. Altı silahın normal, odak ve doldurma kareleri, tüfeklerin ek şarjör aşamaları, dokuz enfekte profili ve beş bölümdeki yüz, profil ve bölüm sonu yaratığı görüntüleri `artifacts/models/` dizinine kaydedilir. Toplam 50 çekim yapılır.
+İlk adım eksik bağlantıları, geçersiz koordinatları, sıfır alanlı üçgenleri ve boş sahneleri denetler. Sonuç `artifacts/blender.json` dosyasına yazılır. İkinci adım dışa aktarılmış dosyaları Three.js ile okur. Görsel karşılaştırma için `npm run dev` açıkken ayrı terminalde `npm run inspect:models` çalıştır. Altı silahın normal, odak ve doldurma kareleri, tüfeklerin ek şarjör aşamaları, dokuz enfekte profili ve beş bölümdeki yüz, profil ve bölüm sonu yaratığı görüntüleri `artifacts/models/` dizinine kaydedilir. Toplam 50 çekim yapılır. `npm run inspect:cast` aynı klasöre dokuz enfektenin önden ve çaprazdan iki ayrı portre sayfasını da kaydeder. Bu çekimler karşılaştırma için sabit stüdyo ışığı kullanır.
 
 ## İlk modelleri yeniden üretme
 

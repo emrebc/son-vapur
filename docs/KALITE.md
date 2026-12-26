@@ -7,7 +7,7 @@ Yerel macOS ve Chrome kontrolünde `npm run check:format`, `npm run build` ve 20
 - İki rota testi beş bölümü sırayla oynuyor. Birinde başlangıç P20’siyle, diğerinde tüm çantalar ve satın alımlarla ilerliyor. Yürüyüş, ateş, doldurma ve silah değiştirme girdileri kullanılıyor. Düşmanlar bu testlerde olağan yerlerinde ve canlarında doğuyor.
 - Kural testleri duvarlar, hasar, cephane, puan, kayıt, ölüm, yeniden deneme, tek seferlik olaylar, silah sesleri ve mekân yankılarını kapsıyor. Bir ses çalarken yön değiştirme, uzaklaşma ve duvar arkasına geçme de sınanıyor.
 - Üç görsel test gerçek Chrome penceresinde WebGL çıktısını, menüyü, 31 ses örneğini, odaklanmayı, HUD yerleşimini, kafa hedeflerini, kilitli geçidi ve bölüm sonu akışını kontrol ediyor. Geçit arayüzünü izole eden test konum ve boss canını doğrudan ayarlıyor.
-- Blender testleri burun kabartmasını, iki kulak ağını, üç el pozundaki dokuz malzeme grubunu ve 16 silah grubunu denetler. Oyunda 24 silah ve kaplama seçeneğinin tamamı için sekiz doldurma aşaması kontrol edilir. Her aşamada el geometrisi ve konumları denetlenir. Son aşamada şarjör veya tambur başlangıç konumuna dönmelidir.
+- Blender testleri burun kabartmasını, iki kulak ağını, üç el pozundaki dokuz malzeme grubunu ve 23 silah grubunu denetler. Oyunda 24 silah ve kaplama seçeneğinin tamamı için sekiz doldurma aşaması kontrol edilir. Her aşamada el geometrisi ve konumları denetlenir. Son aşamada şarjör veya tambur başlangıç konumuna dönmelidir.
 - Kilitli bir AK-47’nin önizlemesi sürüklenip geçici olarak Saltanat kaplamasıyla gösterilir. Hem dönüşte hem kaplamada görüntü değişir. Test, oyuncu kaydının aynı kaldığını doğrular.
 - Statik üretim sürümünde yerel kaynaklar, giriş ve ana menü, altı silahın önizlemesi, ateş, doldurma, odaklanma, duraklatma, kalite değişimi ve menüye dönüş sınandı. Kontrolde hatalı HTTP yanıtı, tarayıcı hatası veya üçüncü taraf ağ isteği yoktu. Bu sürümde geliştirici kontrolü etkin değil.
 
@@ -30,8 +30,17 @@ Bu puanlar görüntü örnekleri üstünden verilen öznel değerlendirmelerdir.
 
 `npm run inspect:models` yüksek ayarda 1600 × 900 boyutunda 50 kare üretir. 18 silah açısı, tüfek şarjörü değişimi için 8 ek an, dokuz enfekte görünümü ve her bölümde önden, yandan ve bölüm sonu yaratığıyla üçer kayıt alınır. Karşılaştırma için iki sürümde aynı konum ve simülasyon zamanı kullanılır. Yakın planlarda karakterler ve kamera inceleme için özel olarak yerleştirilir.
 
+Son modellerin 1600 × 900 oyun kadrajlarında iki bağımsız eleştirmen ajan tarafından değerlendirilmesi aşağıda. İlkine göre eldivenler üçüncü turda, yüzler ile silahlar dördüncü turda eşiğe ulaştı. Poz ve görünüşe verilen bu puanlar animasyon akıcılığını, tam oyun kalitesini veya oyuncuların beğenisini ölçmez.
+
+| Model grubu | Birinci inceleme | İkinci inceleme |
+| --- | ---: | ---: |
+| Zombi yüzleri | 9,5 / 10 | 9,5 / 10 |
+| Eldiven ve kol | 9,5 / 10 | 9,5 / 10 |
+| Tüfekler ve tabancalar | 9,5 / 10 | 9,5 / 10 |
+
 - İlk turda eldivendeki açık parmak uçları, kolu kesen bileklik, ceketten renk ve genişlik alan boyun, sert saç çizgisi ve metalde tekrarlayan çizikler öne çıktı. Parmaklar kapatıldı, kol dikişleri farklı kavrama pozlarına uyarlandı, boyun ayrı bir animasyonlu yüzey oldu. Saçın dış hattında ayrı bir ince tel katmanı kullanıldı.
 - Tüfeklerin şarjör değişimi görünür hâle gelince iki modelin aynı yan paneli kullandığı fark edildi. İki ayrı gövde ve hareketli parça takımı tasarlandı. Cephanelik ekranında dönme açısı ve kaplama önizlemesi elle kontrol edilebilir.
+- Dört tabancanın gezleri ve arka yüzleri farklılaştırıldı. Tekrarlanan alın damarı, bıyık çizgileri ve birkaç modeldeki ortak yara izleri değişti. Şapkanın alt kenarı kapatıldı. İki uzun saçlı karakterde tutamların uçları yürürken ve darbe alınca gecikmeli hareket ediyor.
 - Yüz, silah ayrıntıları ve eldivenler için düzenlenebilir [Blender sahneleri](BLENDER.md) bulunur. Üçgen sayısı, bir sahneye ait bütün çalışma parçalarını içerir. Aynı anda kameradan görülen üçgen sayısı oyun içinde ayrıca ölçülür.
 
 ## Yoğun sahne
@@ -40,7 +49,15 @@ Bu puanlar görüntü örnekleri üstünden verilen öznel değerlendirmelerdir.
 
 İlk çevre onayına giden sürümde Chrome, 1280 × 720 ve piksel oranı 1 ile beş senaryoda da 30 kare/sn bildirdi. Yüksek ayarda iskelede zirve yaklaşık 2,63 milyon çizilen üçgen ve 623 çizim çağrısıydı. Bu sayı sahnenin bir karesinde çizilen toplamı gösterir. Başsız tarayıcıda ölçülen kare aralığı cihazın üst performans sınırını veya uzun oyun seanslarında kalıcı kare hızını belirlemez.
 
-Blender entegrasyonundan sonraki ilk tam turda Chrome 159, 1280 × 720 çözünürlükte ve aynı beş senaryonun her birinde 60 kare/sn bildirdi. Yüksek ayarda iskelede 2.801.058 çizilen üçgen ve 625 çizim çağrısı kaydedildi. Karaköy’ün Performans ayarında bu değerler 1.495.144 ve 295 oldu. İlk çalıştırma ile sonraki çalıştırmanın tarayıcı zamanlaması farklıdır. Bu değerlerden iki kat hızlandığı sonucu çıkarılamaz.
+Son Blender modelleriyle Chrome 159 aynı beş senaryoda ve 1280 × 720 çözünürlükte 59–60 kare/sn bildirdi. İlk çalıştırma ile sonraki çalıştırmanın tarayıcı zamanlaması farklıdır. Bu değerlerden iki kat hızlandığı sonucu çıkarılamaz.
+
+| Yer | Ayar | Zirve üçgen | Zirve çizim çağrısı | Kare/sn | Kare süresi, 95. yüzdelik |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Karaköy | Yüksek | 2.619.754 | 557 | 59 | 16,8 ms |
+| Haliç Hastanesi | Yüksek | 1.746.456 | 489 | 60 | 16,8 ms |
+| Son İskele | Yüksek | 2.819.998 | 625 | 60 | 16,8 ms |
+| Karaköy | Dengeli | 2.647.235 | 544 | 60 | 16,8 ms |
+| Karaköy | Performans | 1.506.602 | 295 | 60 | 16,7 ms |
 
 ## Sınırlar
 

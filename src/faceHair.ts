@@ -79,10 +79,10 @@ export function groom(
   shape: (y: number) => { rx: number; front: number; back: number }
 ) {
   const long = style === 1 || style === 4,
-    short = style === 3 || style === 6
+    short = style === 3 || style === 6 || style === 8
   const rng = createSeededRandom(4301 + style * 91)
   const shade = new T.Color()
-  const lift = long ? 0.008 : short ? 0.0038 : 0.0062
+  const lift = long ? 0.008 : short ? 0.0038 : style === 5 ? 0.011 : 0.0062
   // Measure thickness along the scalp normal. All directions converge
   // on the same rounded crown, independently of the parting.
   function scalp(a: number, y: number, vol: number): Vector {
@@ -98,7 +98,13 @@ export function groom(
   const cut = (a: number) =>
     (style === 1 ? 0.144 : 0.105) + 0.013 * Math.sin(7 * a + style) + 0.012 * Math.sin(4 * a)
   const sweep = (a: number) =>
-    style === 4 ? 0.19 + 0.29 * Math.cos(a) : Math.sign(a + 0.18) * (0.21 + 0.1 * Math.cos(a))
+    style === 8
+      ? -0.51
+      : style === 5
+        ? -0.21
+        : style === 4
+          ? 0.19 + 0.29 * Math.cos(a)
+          : Math.sign(a + 0.18) * (0.21 + 0.1 * Math.cos(a))
   locks.surface(
     far ? 9 : 24,
     far ? 33 : 103,
@@ -137,6 +143,21 @@ export function groom(
       },
       0,
       2.9
+    )
+  }
+  if (style === 6) {
+    // Pinned-up hair, with separate loops gathered behind the crown.
+    locks.surface(
+      far ? 7 : 16,
+      far ? 14 : 36,
+      (u, v) => {
+        const a = tau * u,
+          t = Math.PI * (v - 0.5)
+        const r = Math.cos(t) * (0.039 + 0.0019 * Math.sin(a * 11 + v * 6))
+        shade.copy(roots).multiplyScalar(0.71 + 0.16 * Math.sin(18 * a + 4 * v))
+        return [0.009 + r * Math.sin(a), 0.121 + 0.034 * Math.sin(t), -0.073 + r * Math.cos(a), shade]
+      },
+      1.8
     )
   }
   if (far) return

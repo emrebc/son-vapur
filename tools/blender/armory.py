@@ -480,11 +480,226 @@ for s in (-1,1):
     else:
         fastener(s,-81.64,-1.62,25.66,2.81)
 
+# Distinct close-up contours for the four short silhouettes. The master
+# scale, centreline and stamping origins match the rest of the collection.
+group("Beacon",-4.24,2.34)
+for s in (-1,1):
+    # Recessed brushed-metal plaque, swept shoulders and a small index.
+    flank("Inlay surround","dark",s,[(-113,7),(-56,7),(-48,-1),(-52,-4.7),
+          (-111,-4.7),(-116,-1.7)],15.17,15.88,.24)
+    flank("Satin lettering bed","steel",s,[(-112,5.8),(-57,5.8),(-51,-.5),(-54,-3.4),
+          (-110,-3.4),(-114,-1.5)],15.69,16.24,.19)
+    strip("Shoulder","steel",s,-53,9.25,14.73,148,2.44,1.82,.42)
+    strip("Edge gleam","edge",s,-52,9.98,15.56,139,.4,.44,.112)
+    fastener(s,-28,2.2,15.65,2.44,True)
+    flank("Groove","dark",s,[(-42,5),(-33,5),(-33,-.73),(-37,-4.11),(-49,-4.11)],
+          15.32,15.92,.19)
+    for i in range(3):
+        strip("Indicator","steel",s,-43+i*3,-.42,16.02,1.12,5.44,.58,.17,-.39)
+    for j in (0,1):
+        strip("Side split","dark",s,-71,-5.99-j*1.27,15.51,139,.55,.46,.126)
+    strip("Heel seam","steel",s,20.4,.87,15.62,2,18,1.52,.43,-.26)
+
+# Open shallow V, faceted leaf and a single ivory sight witness.
+group("Arc",4.16,2.6)
+prism("Low leaf","dark",[(-14,-8.42),(-14,-5.45),(-11.88,-3.48),(-6.9,-.35),
+      (-4.2,-.35),(-2.53,-4.11),(0,-5.12),(2.53,-4.11),(4.2,-.35),(6.9,-.35),
+      (11.88,-3.48),(14,-5.45),(14,-8.42)],-7.84,8.61,.29)
+prism("Dovetail","steel",[(-13,-8.3),(-11.37,-6.4),(11.37,-6.4),(13,-8.3),
+      (12.51,-10.1),(-12.51,-10.1)],-16.78,9.96,.47)
+for s in (-1,1):
+    prism("Horn","steel",[(s*x,y) for x,y in [(4.19,-.91),(6.01,-.91),(12.4,-4.78),
+          (12.4,-5.83),(5.08,-5.83),(3.29,-3.59)]],8.48,9.14,.155)
+    panel("Leaf witness","tritium",4.615*s,-2.52,9.24,.67,2.893,.358,.146,s*.335)
+    for i in range(4):
+        panel("Scored face","dark",s*(7.49+.71*i),-4.5,9.198,.32,2.13-i*.27,.23,.083,.238*s)
+    screw(s*10.58,-8.22,9.94,1.39,.98*s)
+for j in range(3):
+    panel("Dial incision","dark",0,-7.47-j*.675,9.85,13.53,.346,.356,.121)
+
+# Paired reliefs around the wood grip. Brass inlay and deep blue steel.
+group("Oriole",4.27,-.53)
+for s in (-1,1):
+    flank("Rolled shoulder","steel",s,[(-14,9),(-8,14),(12,14),(18,8),(18,-9),
+          (12,-16),(-8,-15),(-14,-9)],14,15.84,.741)
+    flank("Blacked perimeter","dark",s,[(-11,8),(-6,11),(11,11),(15,6),(15,-7),
+          (10,-12),(-6,-12),(-11,-6)],15.32,16.21,.322)
+    flank("Sideplate","paint",s,[(-10,7),(-5,10),(10,10),(14,5),(14,-6),
+          (9,-11),(-5,-11),(-10,-5)],16,16.44,.171)
+    fastener(s,8,4.92,16.58,2.36,True)
+    fastener(s,-76,5.04,15.33,3.91,True)
+    fastener(s,10,-27,15.91,3.12,True)
+    for i in range(3):
+        strip("Chased leaf","edge",s,-81+i*3,-14.8,15.342,1.24,16,.891,.321,-.35)
+    # Deep concentric medallion in the walnut side panel.
+    disc("Enamel ground","dark",3,-69,17.6*s,8.1,1.93,.46,'x')
+    for r in [7.4,5.35]:
+        ring("Inlaid rim","edge",3,-69,s*18.57,[(r-.74,-.32),(r,-.32),
+              (r,.32),(r-.74,.32)],'x',24)
+    for j in range(8):
+        a=j*pi/4
+        strip("Compass rose","edge",s,3+2.66*cos(a),-69+2.66*sin(a),18.625,
+              3.34 if j%2==0 else 1.84,.829,.54,.176,a)
+    disc("Compass pin","edge",3,-69,s*18.77,1.34,.55,.14,"x")
+    for i in range(6):
+        strip("Finger relief","dark",s,10.7+i*1.19,-85.2-4.11*i,17.56,23,1.16,.98,.3,.208)
+    strip("Spine","steel",s,-147,-12.53,10.22,113,7.84,2.33,.77)
+    strip("Channel","dark",s,-147,-12.53,11.27,99,4.21,.978,.313)
+    strip("Wire","edge",s,-147,-12.53,11.73,96,.74,.52,.201)
+
+# Rear escutcheon repeats the compass in the walnut grip.
+prism("Escutcheon","steel",[(-7.54,-26.62),(7.54,-26.62),(7.08,-35.77),
+      (3.54,-39),(0,-40.2),(-3.54,-39),(-7.08,-35.77)],21.78,25.67,.736)
+prism("Inset","dark",[(-5.2,-27.75),(5.2,-27.75),(5.2,-34.92),
+      (0,-38.55),(-5.2,-34.92)],25.42,26.16,.276)
+for s in (-1,1):
+    prism("Shoulder","steel",[(s*x,y) for x,y in [(7.29,-2.8),(9.18,12.7),
+          (12.11,13.11),(14.2,10.3),(14.24,-9.55),(11.74,-11.39)]],19.24,23.68,.632)
+    for j in range(3):
+        panel("Chisel facet","dark",s*11.21,5.35-j*2.12,23.77,3.38,.89,.625,.252,-s*.47)
+    panel("Side wire","edge",s*10.6,-5.78,25.41,.63,10.35,.434,.192,s*.09)
+    panel("Scored heel","dark",s*10.36,-27.53,25.06,3.51,.63,.37,.137,-s*.23)
+ring("Seal rim","edge",0,-7.71,26.34,[(3.58,-.36),(4.28,-.36),(4.28,.36),(3.58,.36)],count=22)
+disc("Enamel","dark",0,-7.71,26.33,3.57,.618,.176)
+for j in range(8):
+    a=j*pi/4
+    panel("Rose","edge",1.899*cos(a),-7.71+1.899*sin(a),26.7,
+          2.52 if j%2==0 else 1.36,.571,.398,.15,a)
+disc("Centre","edge",0,-7.71,26.83,.925,.562,.163)
+for j in range(4):
+    panel("Step","steel",0,-29.44-j*1.432,26.27,8.27-j*1.38,.62,.66,.182)
+
+# A flush striker plate and fine, straight grooves for the compact pistol.
+group("Slate",-5.56,1.83)
+prism("Plate shadow","black",[(-10.52,-7),(-10.52,10.6),(10.52,10.6),
+      (10.52,-7),(8.51,-9.1),(-8.51,-9.1)],27.9,30.11,.34)
+prism("Flush backing","dark",[(-9.63,-6.7),(-9.63,9.6),(9.63,9.6),
+      (9.63,-6.7),(8.03,-8.2),(-8.03,-8.2)],29.924,30.73,.237)
+for j in range(11):
+    panel("Horizontal grip","steel",0,8.46-j*1.429,30.85,17.85 if j<10 else 15.73,
+          .671,.563,.214)
+for s in (-1,1):
+    prism("Guide","steel",[(s*x,y) for x,y in [(10.41,-6.77),(11.5,-5.48),
+          (11.5,8.89),(10.41,9.9)]],28.52,29.51,.16)
+    strip("Top bevel","steel",s,-60,9.86,13.4,161,1.53,.53,.213)
+    strip("Inset","dark",s,-62,-5.08,13.49,158,1.23,.67,.211)
+    flank("Relieved moulding","steel",s,[(-136,5),(-109,5),(-112,-1),(-136,-1)],
+          13.227,13.82,.22)
+    for i in range(5):
+        strip("Frontal score","dark",s,-131+4.41*i,2.11,13.82,2.51,4.61,.61,.193,-.31)
+    strip("Chamfer","steel",s,-41,2.1,13.7,16.56,7.1,.93,.39)
+    fastener(s,-44,2.1,14.27,1.71,True)
+    fastener(s,-35,2.1,14.27,1.71,True)
+# Single hexagonal maker's mark stamped in the lower third.
+disc("Seal","black",0,-1.46,31.133,4.12,.34,.115,'z',6)
+disc("Enamel","steel",0,-1.46,31.366,3.48,.24,.067,'z',6)
+disc("Core","dark",0,-1.46,31.526,2.827,.17,.047,'z',6)
+for s in (-1,1):
+    panel("Chevron","edge",.765*s,-1.4,31.65,.58,2.92,.3,.098,-s*.528)
+
+group("SlateGrip",-5.56,-.24)
+prism("Square shoulder","dark",[(19,-12),(28,-10),(36,-12),(38,-18),
+      (29,-29),(17,-27)],-14.58,14.58,1.84,"x")
+prism("Palm cup","rubber",[(-13,-15),(-11.5,-12.1),(11.5,-12.1),(13,-15),
+      (10,-22.39),(-10,-22.39)],29.07,38.19,.836)
+for i in range(8):
+    panel("Vertical knurl","dark",i*2.62-9.17,-16.76,38.29,.95,6.753,.79,.313)
+for s in (-1,1):
+    fastener(s,26.83,-15.2,15.12,2.35,False)
+    strip("Stop","steel",s,-37,-18,15.53,7.82,6.72,1.91,.582)
+    for i in range(3):
+        strip("Grip cut","dark",s,-39.2+i*2.36,-18,16.57,1.29,4.81,.72,.213)
+
+# Broad, faceted silhouette with a swept sight, step-cut shoulders and
+# twin winged bosses. A contrasting centre channel frames the hammer.
+group("Talon",5.74,2.19)
+prism("Step","steel",[(-17,-7),(-17,9),(-11,17.37),(11,17.37),(17,9),(17,-7),
+      (14,-9.32),(-14,-9.32)],21.82,30.73,.87)
+prism("Flared lip","dark",[(-15.86,-6.73),(-15.86,5.17),(-9.2,13.8),(9.2,13.8),
+      (15.86,5.17),(15.86,-6.73),(13.5,-8.37),(-13.5,-8.37)],30.12,31.94,.39)
+prism("Centre well","black",[(-5.98,-8.63),(-5.98,7.38),(-3.19,11.1),(3.19,11.1),
+      (5.98,7.38),(5.98,-8.63)],31.51,32.49,.223)
+for s in (-1,1):
+    prism("Chamfer","paint",[(s*x,y) for x,y in [(5.94,-8.59),(5.94,7.47),
+          (9.57,12.5),(17,5.84),(17,-5.37),(13.57,-8.59)]],29.74,33.19,.712)
+    prism("Wing","steel",[(s*x,y) for x,y in [(7.44,-6.89),(7.44,5.33),
+          (15.67,3.58),(15.67,-3.91),(12.2,-6.89)]],32.73,33.78,.282)
+    for i in range(4):
+        panel("Fluted wing","dark",s*11.21,-4.13+1.73*i,33.835,
+              6.38 if i else 4.76,.73,.44,.188,-s*.243)
+    # Flared tabs visible from both shoulder and side view.
+    disc("Ear","dark",19.73,2.82,s*17.44,6.72,4.3,.943,'x')
+    disc("Collar","steel",19.73,2.82,s*19.58,5.52,1.48,.427,'x')
+    flank("Wing lever","dark",s,[(-.54,-3.1),(15,6.4),(20,7.2),(24,3.1),
+          (21,-.41),(5,-6.3)],19.2,22.72,.938)
+    for j in range(5):
+        strip("Lever knurl","steel",s,3.92+1.87*j,-2.06+.92*j,22.71,.992,3.82,.848,.312,.49)
+    fastener(s,19.43,3.3,22.78,2.33,True)
+    strip("Swept shoulder","steel",s,-72,10.82,17.51,172,3.47,1.588,.643)
+    strip("Chamfer glint","edge",s,-72,11.48,18.18,164,.67,.678,.176)
+    flank("Recessed side","steel",s,[(-191,7.94),(-67,7.94),(-52,-2.4),
+          (-58,-4.23),(-188,-4.23)],17.69,18.49,.317)
+    flank("Sideplate","paint",s,[(-185,6.56),(-69,6.56),(-58,-2.83),
+          (-181,-2.83)],18.21,18.83,.24)
+    for i in range(3):
+        strip("Angled port","dark",s,-183+8.24*i,1.94,18.91,3.85,7.19,.54,.246,-.495)
+    strip("Lower edge","dark",s,-90,-6.1,17.26,173,1.429,1.39,.434)
+
+# The light bars lean in toward the central opening.
+prism("Windage shadow","dark",[(-15.73,15.72),(-15,18),(15,18),(15.73,15.72),
+      (13.15,14.51),(-13.15,14.51)],3.69,28.94,.427)
+prism("Arch","steel",[(-15.64,16.63),(-14.67,20.01),(-12.4,21.95),(-12.4,24.78),
+      (-11.3,26),(-5.9,26),(-2.26,20.75),(2.26,20.75),(5.9,26),(11.3,26),
+      (12.4,24.78),(12.4,21.95),(14.67,20.01),(15.64,16.63)],12.77,26.84,.39)
+for s in (-1,1):
+    prism("Bevel shadow","black",[(s*x,y) for x,y in [(3.08,20.36),(6.22,25.33),
+          (10.86,25.33),(11.63,24.34),(11.63,20.48),(9.73,19.6),(4.47,19.6)]],
+          26.57,27.43,.17)
+    panel("Leaning bar","tritium",s*6.46,22.55,27.51,1.17,4.42,.43,.161,-.536*s)
+    panel("Inset edge","edge",s*9.76,22.55,27.49,.41,3.84,.381,.155)
+    disc("Drum","dark",19.16,20.12,s*13,4.43,4.184,.623,'x')
+    disc("Pin","edge",19.16,20.12,s*15.12,2.674,.81,.311,'x')
+    disc("Key","black",19.16,20.12,s*15.68,1.267,.496,.129,'x',6)
+for j in range(3):
+    panel("Shadow rib","dark",0,17.39+j*.724,26.877,23.18,.392,.341,.114)
+
+group("Plume",5.74,-.06)
+prism("Beavertail","paint",[(14,-11),(28,-9.11),(47.11,-12),(45.31,-16),
+      (34,-19),(24,-28),(12,-26)],-16.26,16.26,2.11,'x')
+prism("Palm bevel","steel",[(-15.76,-13.7),(-13.55,-11.11),(13.55,-11.11),
+      (15.76,-13.7),(8.42,-20.32),(-8.42,-20.32)],32.6,44.32,1.124)
+prism("Grip lip","dark",[(-12.52,-14.11),(12.52,-14.11),(7.98,-20.14),
+      (-7.98,-20.14)],39.82,45.5,.721)
+for j in range(3):
+    panel("Grip rib","steel",0,-15.47-1.43*j,45.45,18.93-2.51*j,.697,.793,.223)
+# Two polished tines wrap around a serrated, stepped central pad.
+prism("Spine","dark",[(23.55,-11.86),(28.84,2.3),(36.68,7.44),(41.3,8.24),
+      (45.8,6.67),(45.8,2),(37.58,-3.06),(34.38,-13)],-4.73,4.73,.917,"x")
+for s in (-1,1):
+    flank("Tine","steel",s,[(31.7,-10.51),(34.74,4.79),(39.85,8.44),(45.93,7.07),
+          (45.93,1.59),(38.56,-2.91),(36.48,-11.97)],3.76,5.39,.51)
+    panel("Pad wear","edge",s*3.79,4.56,46.06,.884,4.11,.652,.267)
+    fastener(s,24,-15.94,16.42,2.79,True)
+    strip("Flourish","steel",s,-128,-14.88,16.84,82,4.9,1.21,.476)
+    strip("Inlaid chase","dark",s,-128,-14.88,17.43,74,1.95,.544,.183)
+for i in range(5):
+    panel("Thumb face","rubber",0,2.04+1.162*i,45.87,6.39,.68,.79,.257)
+# Twin brushed cheeks soften the lower silhouette under the hammer.
+prism("Lower step","dark",[(-14.77,-14.84),(-13.29,-12.09),
+      (13.29,-12.09),(14.77,-14.84),(10.22,-16.43),(-10.22,-16.43)],43.2,47.49,.422)
+panel("Swept return","steel",0,-13.51,47.38,19.4,2.05,1.47,.529)
+for s in (-1,1):
+    disc("Pin bed","black",12.61*s,-13.85,47.511,1.28,.47,.146)
+    disc("Catch pin","edge",12.61*s,-13.85,47.819,.941,.293,.09,count=8)
+    panel("Heel rib","dark",6.411*s,-13.68,48.154,5.981,.582,.52,.199)
+for i in range(3):
+    panel("Step","steel",0,-1.23-i*1.77,40.81-2.18*i,6.18,.877,1.873,.287)
+
 # Save the editable parts first. Only the derived GLB flattens modifiers.
 for area in bpy.context.screen.areas:
     if area.type=='VIEW_3D':
         v=area.spaces.active
-        v.region_3d.view_distance=325
+        v.region_3d.view_distance=465
         v.region_3d.view_rotation=(.807,.568,.112,.071)
         v.region_3d.view_location=(0,0,9)
         v.overlay.show_floor=False

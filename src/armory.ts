@@ -20,6 +20,13 @@ type Family =
   | 'BastionSlide'
   | 'Ferry'
   | 'FerrySlide'
+  | 'Beacon'
+  | 'Arc'
+  | 'Oriole'
+  | 'Slate'
+  | 'SlateGrip'
+  | 'Talon'
+  | 'Plume'
 type Relief = { slot: Slot; geo: T.BufferGeometry }
 type Batch = { put: (m: T.Material, g: T.BufferGeometry, x: number, y: number, z: number) => void }
 
