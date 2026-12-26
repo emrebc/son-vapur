@@ -6,6 +6,8 @@
 
 ## Oyna
 
+[Son Vapur’u tarayıcıda oyna](https://zombie.emrebc.com/)
+
 WebGL 2 destekli masaüstü tarayıcı, fare ve klavye kullan. Geliştirme için Node.js 24 ve npm önerilir.
 
 ```sh
