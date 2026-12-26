@@ -1,4 +1,3 @@
-import { mobile } from './touch'
 import {
   createElement,
   Play,
@@ -93,10 +92,10 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
     body = `<section class="settings">${head('SON VAPUR', 'Ayarlar')}
       <label>Ses <input id="volume" type="range" min="0" max="1" step=".01" value="${s.volume}"></label>
       <label>Menü müziği <input id="music" type="checkbox" ${s.music ? 'checked' : ''}></label>
-      <label>${mobile ? 'Dokunma' : 'Fare'} hassasiyeti <input id="sensitivity" type="range" min=".2" max="2.4" step=".05" value="${s.sensitivity}"></label>
+      <label>Fare hassasiyeti <input id="sensitivity" type="range" min=".2" max="2.4" step=".05" value="${s.sensitivity}"></label>
       <label>Görüntü kalitesi <select id="quality">${['Performans', 'Dengeli', 'Yüksek'].map((q, i) => `<option value="${i}" ${s.quality === i ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
       <label>Parlamayı ve sarsıntıyı azalt <input id="reduced" type="checkbox" ${s.reduced ? 'checked' : ''}></label>
-      ${mobile ? '<p class="touch-help">Sol tarafta sürükleyerek yürü, ileri uzatarak koş. Sağda kaydırarak bak. Ateş düğmesinde de nişan alabilirsin. Odak simgesine dokunarak yakınlaş. Silah değiştirmek için mermi sayısına dokun.</p>' : ''}<div class="keys">${mono('W A S D', 'Hareket')}${mono('SHIFT', 'Koş')}${mono('SOL TIK', 'Ateş')}${mono('SAĞ TIK', 'Odaklan')}
+      <div class="keys">${mono('W A S D', 'Hareket')}${mono('SHIFT', 'Koş')}${mono('SOL TIK', 'Ateş')}${mono('SAĞ TIK', 'Odaklan')}
       ${mono('R', 'Doldur')}${mono('F', 'Fener')}${mono('1 – 6', 'Silah seç')}${mono('B', 'Cephanelik')}${mono('ESC', 'Duraklat')}</div>${back()}</section>`
   } else if (r) {
     const chapter = chapters[r.index],
@@ -188,9 +187,7 @@ export function hud(r: Run) {
         ? 'KURULUYOR'
         : 'DOLDURULUYOR'
       : !r.rounds
-        ? mobile
-          ? 'ŞARJÖR DEĞİŞTİR'
-          : '[ R ]  ŞARJÖR DEĞİŞTİR'
+        ? '[ R ]  ŞARJÖR DEĞİŞTİR'
         : ''
   )
   el('#tip').hidden = r.time > 6 || r.shots > 0 || innerWidth < 1100 || r.aim > 0.1 || !!fight

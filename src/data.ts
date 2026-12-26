@@ -79,7 +79,7 @@ export function fresh() {
   }
 }
 export type Save = ReturnType<typeof fresh>
-export function readSave(defaultQuality = 2): Save {
+export function readSave(): Save {
   try {
     const s = JSON.parse(localStorage.getItem(storageKey) || 'null')
     if (
@@ -94,7 +94,7 @@ export function readSave(defaultQuality = 2): Save {
   } catch {
     /* Storage disabled by browser. */
   }
-  return { ...fresh(), quality: defaultQuality }
+  return fresh()
 }
 export function purchase(s: Save, id: number, finish?: number) {
   if (!weapons[id] || (finish !== undefined && (!s.owned.includes(id) || !skins[finish]))) return false

@@ -17,10 +17,7 @@ import { Accents } from './accents'
 import { AudioBus } from './audio'
 import { $, distress, hud, show, type Page } from './ui'
 
-import { mobile, setupTouch } from './touch'
-import './touch.css'
-
-const config = readSave(mobile ? 0 : 2),
+const config = readSave(),
   audio = new AudioBus(config)
 const canvas = $('#game') as HTMLCanvasElement
 let display: Display, view: LevelView | undefined, run: Run | undefined
@@ -39,7 +36,6 @@ let prev = performance.now(),
   frame = 0
 const keys = new Set<string>(),
   input = { ...idle }
-const touch = setupTouch(input, () => run, pause)
 const save = () => {
   try {
     localStorage.setItem(storageKey, JSON.stringify(config))
@@ -86,7 +82,6 @@ function navigate(next: Page) {
   loading?.dispose()
   loading = undefined
   if (next === 'shop' || next === 'settings' || next === 'chapters') back = page
-  touch?.reset()
   page = next
   audio.music(page === 'home' || (!run && page !== 'play' && page !== 'loading'))
   if (page !== 'play') {
@@ -109,9 +104,7 @@ function navigate(next: Page) {
     prev = performance.now()
     audio.ambient(run!.index)
     refresh()
-    touch?.sync()
-    if (!fromLoading && !mobile) look.capture()
-    if (touch?.portrait.matches) pause()
+    if (!fromLoading) look.capture()
     return
   }
   refresh()
@@ -134,7 +127,7 @@ async function start(i: number) {
   const screen = (loading = new ChapterLoad($('#transit'), i, config.reduced))
   // Request relative mouse input in the same user gesture as the button,
   // before decoding and GPU work can consume the browser's activation.
-  if (!mobile) look.capture()
+  look.capture()
   let next: LevelView | undefined
   try {
     const sounds = screen.audio(audio)
@@ -194,7 +187,7 @@ function action(act: string) {
   }
   if (act === 'full') {
     if (document.fullscreenElement) void document.exitFullscreen()
-    else void document.documentElement.requestFullscreen?.().catch(() => {})
+    else void document.documentElement.requestFullscreen().catch(() => {})
   }
 }
 $('#transit').onclick = $('#menu').onclick = (e: MouseEvent) => {
@@ -293,7 +286,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('contextmenu', (e) => e.preventDefault())
 canvas.onmousedown = (e) => {
-  if (mobile || page !== 'play') return
+  if (page !== 'play') return
   if (!look.locked) look.capture()
   if (e.button === 0) {
     input.fire = config.weapon >= 4
@@ -331,7 +324,6 @@ function loop(now: number) {
   input.side = key('KeyD') - key('KeyA')
   input.forward = key('KeyW') - key('KeyS')
   input.sprint = !!(key('ShiftLeft') || key('ShiftRight'))
-  touch?.move()
   if (!paused) for (let t = dt; t > 0; t -= 1 / 90) run.update(Math.min(t, 1 / 90), input)
   if (!paused && run.state === 'live') events.tick(run.player, run.yaw, run.time, audio.accent)
   audio.updateVoices()

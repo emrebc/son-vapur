@@ -534,7 +534,7 @@ export class Run {
     const mag = Math.hypot(input.side, input.forward)
     let travel = 0
     if (mag) {
-      const speed = (input.aim ? 2.08 : input.sprint ? 5.25 : 3.34) * Math.min(mag, 1)
+      const speed = input.aim ? 2.08 : input.sprint ? 5.25 : 3.34
       const x = (input.side * speed * dt) / mag,
         z = (-input.forward * speed * dt) / mag
       const s = Math.sin(this.yaw),
