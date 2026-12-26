@@ -430,6 +430,36 @@ section > [data-act='back'] {
 }
 #preview {
   height: 29vh;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+#preview:active {
+  cursor: grabbing;
+}
+#preview span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font: 500 11px var(--mono);
+  letter-spacing: 1px;
+  opacity: 0.68;
+  pointer-events: none;
+}
+#preview span svg {
+  width: 14px;
+  height: 14px;
+}
+#preview:focus-visible {
+  outline: 1px dashed #f5c09899;
+  outline-offset: 2px;
+}
+.skins button:disabled:hover {
+  opacity: 0.86;
+  cursor: zoom-in;
 }
 .specs,
 .skins {

@@ -45,9 +45,83 @@ export class Wardrobe {
       boss >= 0 ? [1.4, 1.09, 1.01, 1.35, 1.19][boss] : this.bulky ? 1.05 : style % 3 === 1 ? 0.84 : 0.92
     this.random = createSeededRandom(432 + style)
   }
+  // The sternocleidomastoids diverge from the clavicle toward the ears.
+  // Keep their relief on the same skin surface as the larynx. Only the
+  // lower neck follows the size of the coat, even on the broadest bosses.
+  neck(fallen = false) {
+    const part = new Part()
+    const tone = new Color(this.skin),
+      shade = new Color(),
+      bruise = new Color(0x532d32)
+    const bell = (x: number, w: number) => Math.exp(-((x / w) ** 2))
+    const scale = 1 + 0.26 * (this.width - 1)
+    part.surface(
+      23,
+      42,
+      (u, t) => {
+        const a = (u - 0.5) * Math.PI * 2,
+          c = Math.cos(a),
+          s = Math.sin(a)
+        const y = 0.552 + 0.157 * t
+        const blend = t * t * (3 - 2 * t)
+        const sternum = bell(Math.abs(a) - 0.32 - 1.08 * t, 0.19)
+        const back = bell(Math.abs(a) - 2.38, 0.49)
+        const hollow = bell(Math.abs(a) - 0.64 - 1.08 * t, 0.25)
+        const cartilage = bell(a, 0.32) * bell(t - 0.47, 0.11)
+        const sinew = 0.0037 * sternum + 0.003 * back - 0.0024 * hollow + 0.0051 * cartilage
+        const base = bell(t, 0.244)
+        const taper = bell(t - 1, 0.21)
+        const w = 0.0455 * scale + base * 0.034 - 0.012 * taper + 0.002 * bell(t - 0.74, 0.2)
+        const d = 0.049 + base * 0.018 - 0.017 * taper
+        const x = (w + sinew) * s
+        const z = 0.017 + blend * (fallen ? -0.013 : 0.045) + c * (d + sinew)
+        const occlusion = 0.26 + 0.25 * bell(t - 0.481, 0.169) - 0.08 * c - 0.09 * hollow + 0.075 * sternum
+        const marks = bell(a + 0.73 * Math.sin(this.style) - 0.36 * t, 0.31) * bell(t - 0.52, 0.21)
+        shade
+          .copy(tone)
+          .lerp(bruise, 0.35 * marks + 0.21 * hollow)
+          .multiplyScalar(occlusion)
+        return [x, y, z, shade, 0.312 + 0.151 * a, 0.31 + (y - 0.707) * 2 + (z - 0.067) * 0.17]
+      },
+      0,
+      0.151 * 2 * Math.PI
+    )
+    return part
+  }
+  private hood(t: Part) {
+    const base = new Color(this.coat),
+      shade = new Color()
+    const axis = (a: number) => Math.max(0, Math.cos(a * 0.71))
+    // A folded hood wraps behind the collar. Arc-length UVs keep the
+    // weave intact along the raised hem, even when looking down on it.
+    t.surface(
+      51,
+      24,
+      (u, v) => {
+        const a = (v - 0.5) * 4.42,
+          q = 2 * Math.PI * u,
+          k = axis(a)
+        const c = Math.cos(a),
+          s = Math.sin(a)
+        const crest = Math.exp(-(((u - 0.206) / 0.046) ** 2))
+        const seam = Math.exp(-(((u - 0.259) / 0.013) ** 2))
+        const ripple =
+          0.075 * Math.sin(8 * a + q) + 0.036 * Math.cos(14 * a - 3 * q) + 0.13 * crest - 0.093 * seam
+        const r = (0.019 + 0.03 * k) * (1 + ripple)
+        const fold = 0.006 * Math.sin(4 * a + this.style) + 0.005 * Math.cos(8 * a - 1.3)
+        const x = s * (0.087 + 0.037 * k + r * Math.cos(q))
+        const y = 0.563 - 0.018 * k + 1.16 * r * Math.sin(q) + fold - 0.024 * (1 - k) ** 2
+        const z = -c * (0.1 + 0.025 * k + r * Math.cos(q))
+        shade.copy(base).multiplyScalar(0.82 + 0.11 * Math.sin(q) + ripple - 0.34 * seam)
+        return [x, y, z, shade, 0.46 + u * 0.43, 0.21 + v * 0.9]
+      },
+      0,
+      0.43
+    )
+  }
   torso() {
     const t = new Part(),
-      { coat, trim, style, boss, skin } = this
+      { coat, trim, style, boss } = this
     t.loft(
       this.jeans,
       [
@@ -84,40 +158,6 @@ export class Wardrobe {
       32
     )
     t.loft(
-      skin,
-      [
-        [0.514, 0.096, 0.071],
-        [0.57, 0.075, 0.075, 0.018],
-        [0.616, 0.065, 0.068, 0.04],
-        [0.675, 0.068, 0.069, 0.053],
-        [0.703, 0.057, 0.054, 0.051],
-        [0.738, 0.011, 0.019, 0.055],
-      ],
-      0.002
-    )
-    for (const s of [-1, 1]) {
-      t.cord(
-        0x7a6558,
-        0.009,
-        [
-          [s * 0.065, 0.543, 0.051],
-          [s * 0.043, 0.608, 0.076],
-          [s * 0.034, 0.667, 0.089],
-        ],
-        0.35
-      )
-      t.cord(
-        0x60474a,
-        0.002,
-        [
-          [s * 0.041, 0.546, 0.076],
-          [s * 0.032, 0.595, 0.093],
-          [s * 0.028, 0.647, 0.096],
-        ],
-        0.6
-      )
-    }
-    t.loft(
       coat,
       [
         [0.44, 0.222, 0.132],
@@ -136,9 +176,13 @@ export class Wardrobe {
         [0.551, 0.109, 0.096, 0.011],
         [0.583, 0.102, 0.096, 0.024],
         [0.603, 0.086, 0.084, 0.032],
-        [0.608, 0.072, 0.069, 0.035],
+        [0.606, 0.078, 0.074, 0.034],
+        [0.608, 0.069, 0.069, 0.035],
+        [0.604, 0.062, 0.064, 0.035],
+        [0.595, 0.043 / this.width, 0.044, 0.033],
       ],
-      0.0015
+      0.0009,
+      36
     )
     if (style === 1 || style === 3 || style === 4 || style === 5 || style === 6) {
       t.loft(
@@ -173,7 +217,7 @@ export class Wardrobe {
           )
         }
       } else if (style === 5) {
-        t.oval(coat, 0, 0.545, -0.068, 0.164, 0.09, 0.11)
+        this.hood(t)
         for (const s of [-1, 1]) {
           t.cord(
             trim,
@@ -308,7 +352,7 @@ export class Wardrobe {
           t.oval(silver, s * 0.114, 0.375, 0.141, 0.007, 0.007, 0.005)
         }
       }
-      if (style === 2 || style === 8) t.oval(coat, 0, 0.527, -0.07, 0.17, 0.102, 0.113)
+      if (style === 2 || style === 8) this.hood(t)
     }
     if (style === 1 || style === 4 || style === 6) {
       t.cord(
@@ -553,7 +597,7 @@ export class Wardrobe {
       for (const s of [-1, 1]) {
         for (let j = 0; j < 5; j++)
           t.oval(ochre, s * 0.086, 0.127 + j * 0.062, 0.126 + j * 0.003, 0.012, 0.012, 0.009)
-        t.oval(ochre, s * 0.185, 0.54, 0, 0.071, 0.018, 0.091, -0.12 * s)
+        t.oval(ochre, s * 0.185, 0.54, 0, 0.071, 0.018, 0.091, -0.12 * s, 24)
         for (let j = 0; j < 9; j++)
           t.cord(
             ochre,
@@ -604,6 +648,13 @@ export class Wardrobe {
         4
       )
     }
+    // Contact shadow under the jaw and at the neck opening.
+    t.occlude((x, y, z) => {
+      if (y < 0.48 || z < 0) return 1
+      const lateral = ((x * this.width) / 0.075) ** 2
+      const underChin = ((y - 0.604) / 0.058) ** 2 + ((z - 0.096) / 0.07) ** 2
+      return 1 - 0.63 * Math.exp(-lateral - underChin)
+    })
     return t
   }
   arm(s: number) {
@@ -625,12 +676,14 @@ export class Wardrobe {
         [-0.068, w, w + 0.005],
         [-0.012, w + 0.009, w + 0.013],
         [0.029, w, 0.083, 0, -0.005 * s],
-        [0.064, 0.064, 0.062, 0, -0.019 * s],
+        [0.052, 0.071, 0.072, 0, -0.011 * s],
+        [0.071, 0.061, 0.058, 0, -0.022 * s],
+        [0.085, 0.048, 0.045, 0, -0.038 * s],
         [0.098, 0.028, 0.023, 0, -0.057 * s],
         [0.106, 0.002, 0.002, 0, -0.083 * s],
       ],
-      0.004,
-      18
+      0.0028,
+      32
     )
     if (style === 1 || style === 4) {
       for (const z of [-0.027, 0.005]) {
@@ -672,7 +725,24 @@ export class Wardrobe {
       )
     }
     if (boss === 0 || boss === 1) {
-      upper.oval(boss === 0 ? tar : 0x643331, s * 0.02, 0.019, 0, 0.134, 0.119, 0.127)
+      upper.loft(
+        boss === 0 ? tar : 0x643331,
+        [
+          [-0.091, 0.042, 0.042, 0, s * 0.014],
+          [-0.062, 0.095, 0.092, 0, s * 0.018],
+          [-0.021, 0.126, 0.119, 0, s * 0.021],
+          [0.013, 0.128, 0.123, 0, s * 0.021],
+          [0.02, 0.134, 0.127, 0, s * 0.02],
+          [0.047, 0.129, 0.123, 0, s * 0.02],
+          [0.075, 0.117, 0.108, 0, s * 0.018],
+          [0.099, 0.094, 0.091, 0, s * 0.014],
+          [0.121, 0.067, 0.056, 0, s * 0.008],
+          [0.137, 0.034, 0.035],
+          [0.14, 0.001, 0.001],
+        ],
+        0.001,
+        32
+      )
       for (let i = -2; i <= 2; i++) {
         upper.cord(
           boss === 0 ? silver : cream,

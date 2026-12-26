@@ -96,7 +96,7 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
         <span>${i === s.weapon ? 'KUŞANILDI' : s.owned.includes(i) ? 'ENVANTERDE' : pts(w.cost)}</span></button>`
         )
         .join('')}</nav>
-      <article><div id="preview"></div>
+      <article><div id="preview" tabindex="0" role="group" aria-label="Silahı fareyle sürükle veya sağ ve sol oklarla döndür. Enter ile sıfırla." title="Döndürmek için sürükle, sıfırlamak için çift tıkla"><span>${icon(RotateCcw)} SÜRÜKLE</span></div>
         <div class="specs"><b>${upper(w.name)}</b><small>HASAR &nbsp;${w.damage}　/　ŞARJÖR &nbsp;${w.mag}</small></div>
         <div class="skins">${skins
           .map((k, i) => {

@@ -34,6 +34,8 @@ export class Display {
   shop = new T.Scene()
   cam = new T.PerspectiveCamera(33, 1, 0.01, 6)
   model?: T.Group
+  private inspection?: { pitch: number; yaw: number }
+  private specimen = -1
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({
       canvas,
@@ -63,7 +65,20 @@ export class Display {
     this.renderer.setSize(innerWidth, innerHeight, false)
     this.renderer.shadowMap.enabled = quality > 0
   }
+  turn(dx: number, dy: number) {
+    if (!this.model) return
+    this.inspection = {
+      yaw: this.model.rotation.y + dx,
+      pitch: T.MathUtils.clamp(this.model.rotation.x + dy, -1.36, 1.36),
+    }
+    this.model.rotation.set(this.inspection.pitch, this.inspection.yaw, 0, 'XYZ')
+  }
+  resetInspection() {
+    this.inspection = undefined
+  }
   preview(weapon: number, skin: number) {
+    if (weapon !== this.specimen) this.resetInspection()
+    this.specimen = weapon
     if (this.model) {
       this.shop.remove(this.model)
       disposeGroup(this.model)
@@ -75,11 +90,14 @@ export class Display {
     const r = this.renderer,
       m = this.model
     if (!m || !rect.width || !rect.height) return
-    m.rotation.set(0.13, 1.23 + Math.sin(t * 0.58) * 0.17, 0.045)
+    if (this.inspection) m.rotation.set(this.inspection.pitch, this.inspection.yaw, 0)
+    else m.rotation.set(0.13, 1.23 + Math.sin(t * 0.58) * 0.17, 0.045)
     this.cam.aspect = rect.width / rect.height
     this.cam.updateProjectionMatrix()
     const size = new T.Box3().setFromObject(m).getSize(new T.Vector3())
-    this.cam.position.z = Math.max(size.x / this.cam.aspect, size.y) * 2.23 + size.z * 0.42
+    this.cam.position.z =
+      Math.max(size.x / this.cam.aspect, size.y) * (this.inspection ? 2.04 : 2.23) +
+      size.z * (this.inspection ? 0.61 : 0.42)
     r.info.reset()
     r.setClearColor(0, 0)
     r.clear()

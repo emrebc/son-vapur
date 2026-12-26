@@ -28,6 +28,8 @@ npm run dev
 
 Puanlar, silahlar, kaplamalar ve bölüm ilerlemesi tarayıcıda `son-vapur-01` anahtarına kaydedilir. Her adres ve portun kaydı ayrıdır. Bölüm içinde öldüğünde envanterin ve puanın korunur. Şarjör boşalınca R’ye bas veya tetiğe tekrar dokun. Yedek cephane sınırsız.
 
+Cephanelikte modeli fareyle sürükleyerek döndürebilir, çift tıklayarak başlangıç açısına dönebilirsin. Önizleme alanı klavye odağındayken sağ ve sol oklarla döndür, Enter ile sıfırla. İmleci kaplamaların üzerinde gezdirerek kilitli silahlarda bile renk ve dokuyu dene. Önizleme ücretsizdir.
+
 ## Derleme ve doğrulama
 
 ```sh
@@ -48,6 +50,7 @@ Chrome yüklü macOS sistemlerinde testler kurulu Chrome’u kullanır. Diğer s
 
 - [Bölümler ve oyun dengesi](docs/TASARIM.md)
 - [Referans oyun, teknik seçimler, beceriler ve lisanslar](docs/REFERANSLAR.md)
+- [Blender dosyaları, düzenleme ve oyuna aktarma](docs/BLENDER.md)
 - [Doğrulama ve görsel kalite değerlendirmesi](docs/KALITE.md)
 
 `src/game.ts` ve `map.ts` simülasyonu, `view.ts`, `world.ts` ve `film.ts` görüntüyü, `infected.ts`, `anatomy.ts` ve `wardrobe.ts` karakterleri yönetir. `src/audio.ts` ses karışımını, `acoustics.ts` mekân tepkisini, `accents.ts` tek seferlik çevre seslerini içerir. Menü ve HUD için `ui.ts` ve `style.css` dosyalarına bak.

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { auricle, relief } from './faceSculpt'
+import { groom } from './faceHair'
 import { createSeededRandom } from './random'
 
 type Vec = [number, number, number]
@@ -12,6 +14,8 @@ export class Part {
   private uv: number[] = []
   private tint: number[] = []
   private idx: number[] = []
+  private seams: [number, number][] = []
+  private softEdges: [number, number][] = []
   private color = new T.Color()
   private random = createSeededRandom(393)
   private vertex(x: number, y: number, z: number, u: number, v: number, value = 1) {
@@ -30,12 +34,23 @@ export class Part {
   // Profiles specified from bottom to top. Optional ripple is measured in metres.
   loft(c: number, rows: Ring[], ripple = 0, n = 20) {
     this.color.setHex(c)
+    // Open the UV chart along the back seam. Measure the vertical
+    // coordinate over the rounded cap, not just along the arm axis.
+    const radius = Math.max(...rows.map(([, w, d]) => (w + d) * 0.5))
+    const span = radius * tau * 1.62
+    const stride = n + 1
+    let v = 0.6 + rows[0][0] * 1.55
     for (let i = 0; i < rows.length; i++) {
       const [y, w, d, z = 0, x = 0] = rows[i]
+      if (i) {
+        const [py, pw, pd, pz = 0, px = 0] = rows[i - 1]
+        v += Math.hypot(y - py, x - px, z - pz, (w - pw) * 0.707, (d - pd) * 0.707) * 1.55
+      }
       const start = this.pos.length / 3
       const offset = this.random() * 0.9
-      for (let j = 0; j < n; j++) {
-        const a = (j * tau) / n,
+      const seed = this.random()
+      for (let j = 0; j <= n; j++) {
+        const a = (j * tau) / n - Math.PI,
           h = Math.sin(a * 5 + offset + i * 0.41)
         const f = ripple * (h + 0.51 * Math.cos(a * 9 - i * 0.78))
         const vx = x + (w + f) * Math.sin(a),
@@ -44,12 +59,16 @@ export class Part {
           vx,
           y + f * 0.71,
           vz,
-          0.45 + vx * 1.3 + vz * 0.38,
-          0.6 + y * 1.32 + vz * 0.13,
-          1 + (0.5 - this.random()) * 0.27 + h * 0.07
+          0.45 + (j / n - 0.5) * span,
+          v,
+          1 + (0.5 - (j === 0 || j === n ? seed : this.random())) * 0.15 + h * 0.065
         )
+        if (i && j) {
+          const a = start + j - stride - 1
+          this.idx.push(a, a + 1, a + stride, a + 1, a + stride + 1, a + stride)
+        }
       }
-      if (i) this.bridge(start - n, n)
+      this.seams.push([start, start + n])
     }
     return this
   }
@@ -118,18 +137,88 @@ export class Part {
   surface(
     rows: number,
     cols: number,
-    point: (u: number, v: number) => [number, number, number, T.Color, number?],
-    alongUV = 0
+    point: (u: number, v: number) => [number, number, number, T.Color, number?, number?],
+    alongUV = 0,
+    span = alongUV
   ) {
     for (let j = 0; j <= rows; j++) {
       const start = this.pos.length / 3
       for (let i = 0; i < cols; i++) {
-        const [x, y, z, c, skinU] = point(i / cols, j / rows)
+        const [x, y, z, c, skinU, skinV] = point(i / cols, j / rows)
         this.color.copy(c)
-        if (alongUV) this.vertex(x, y, z, (i / cols) * alongUV, j / rows)
-        else this.vertex(x, y, z, skinU ?? 0.3 + x * 2 + 0.13 * z, 0.31 + y * 2 + 0.17 * z)
+        if (alongUV)
+          this.vertex(x, y, z, (i / cols) * alongUV, 0.005 + (j / rows) * (alongUV < 1 ? 0.987 : 0.645))
+        else this.vertex(x, y, z, skinU ?? 0.3 + x * 2 + 0.13 * z, skinV ?? 0.31 + y * 2 + 0.17 * z)
       }
-      if (j) this.bridge(start - cols, cols)
+      if (span) {
+        // Split the UV seam while preserving identical normals. The
+        // positions and colours remain exact even with per-point noise.
+        this.pos.push(...this.pos.slice(start * 3, start * 3 + 3))
+        this.tint.push(...this.tint.slice(start * 3, start * 3 + 3))
+        this.uv.push(this.uv[2 * start] + span, this.uv[2 * start + 1])
+        this.seams.push([start, start + cols])
+        if (j)
+          for (let k = 0; k < cols; k++) {
+            const b = start + k,
+              a = b - cols - 1
+            this.idx.push(a, a + 1, b, a + 1, b + 1, b)
+          }
+      } else if (j) this.bridge(start - cols, cols)
+    }
+  }
+  strip(
+    rows: number,
+    cols: number,
+    point: (u: number, v: number) => [number, number, number, T.Color, number, number]
+  ) {
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= cols; i++) {
+        const [x, y, z, tint, u, v] = point(i / cols, j / rows)
+        this.color.copy(tint)
+        const b = this.vertexCount - 1,
+          a = b - cols - 1
+        this.vertex(x, y, z, u, v)
+        if (i && j) this.idx.push(a, a + 1, b, a + 1, b + 1, b)
+      }
+  }
+  ear(pale: T.Color, s: number, style: number, breadth: number, far: boolean) {
+    const { points, indices } = auricle(far)
+    const root = this.vertexCount
+    const size = 0.88 + 0.133 * Math.sin(style * 4.39 + s * 0.13) + 0.073 * breadth
+    const spin = 0.084 * Math.sin(style * 2.47 + s * 0.7)
+    const flush = new T.Color(0x82403b),
+      pit = new T.Color(0x240f12)
+    for (let j = 0; j < points.length; j += 4) {
+      const x = points[j],
+        y = points[j + 1],
+        z = points[j + 2],
+        occlusion = points[j + 3]
+      const px = s * (0.074 * breadth + (x - 0.074) * size - 0.0028 + y * spin * 0.63)
+      const py = (y - z * spin) * size + 0.001
+      const pz = (z + y * spin) * size - 0.0014
+      this.color
+        .copy(pale)
+        .lerp(flush, 0.13 + 0.15 * bell(y + 0.019, 0.012))
+        .lerp(pit, occlusion * 0.79)
+      this.vertex(px, py, pz, 0.47 + s * 0.32 + z * 2 + px * 0.28, 0.33 + py * 2, 1 - 0.31 * occlusion)
+    }
+    for (let j = 0; j < indices.length; j += 3) {
+      this.idx.push(
+        root + indices[j],
+        root + indices[j + (s < 0 ? 2 : 1)],
+        root + indices[j + (s < 0 ? 1 : 2)]
+      )
+    }
+  }
+  // Wrap light gently over very thin cartilage instead of a hard
+  // shadow boundary that joins both nostrils at oblique angles.
+  wrapNormal(amount: number) {
+    if (amount > 0.003) this.softEdges.push([this.vertexCount, amount])
+  }
+  occlude(weight: (x: number, y: number, z: number) => number) {
+    for (let i = 0; i < this.pos.length; i += 3) {
+      const scale = weight(this.pos[i], this.pos[i + 1], this.pos[i + 2])
+      for (let j = 0; j < 3; j++) this.tint[i + j] *= scale
     }
   }
   get vertexCount() {
@@ -145,6 +234,20 @@ export class Part {
     geo.setAttribute('color', new T.Float32BufferAttribute(this.tint, 3))
     geo.setIndex(this.idx)
     geo.computeVertexNormals()
+    const normal = geo.attributes.normal,
+      shared = new T.Vector3(),
+      other = new T.Vector3()
+    for (const [a, b] of this.seams) {
+      shared.fromBufferAttribute(normal, a).add(other.fromBufferAttribute(normal, b)).normalize()
+      normal.setXYZ(a, shared.x, shared.y, shared.z)
+      normal.setXYZ(b, shared.x, shared.y, shared.z)
+    }
+    for (const [i, amount] of this.softEdges) {
+      shared.fromBufferAttribute(normal, i)
+      shared.z += amount
+      shared.normalize()
+      normal.setXYZ(i, shared.x, shared.y, shared.z)
+    }
     const mesh = new T.Mesh(geo, material)
     mesh.name = name
     mesh.castShadow = true
@@ -258,34 +361,37 @@ export function infectedSkin() {
 export function infectedHair() {
   const rng = createSeededRandom(2245)
   const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 256
+  canvas.width = canvas.height = 256
   const ctx = canvas.getContext('2d')!
   const pixels = ctx.createImageData(canvas.width, canvas.height)
-  const fibers = Array.from({ length: 128 }, () => rng())
+  const fibers = Array.from({ length: 256 }, () => rng())
   for (let y = 0; y < 256; y++)
-    for (let x = 0; x < 128; x++) {
+    for (let x = 0; x < 256; x++) {
       const theta = (y * tau) / 256
-      const u = x + 1.8 * Math.sin(theta + x * 0.13) + 0.64 * Math.cos(2 * theta + x * 0.07)
+      const u = x + 2.23 * Math.sin(theta + x * 0.112) + 0.94 * Math.cos(2 * theta + x * 0.055)
       const i = Math.floor(u)
-      const band = T.MathUtils.lerp(fibers[(i + 128) % 128], fibers[(i + 129) % 128], u - i)
+      const band = T.MathUtils.lerp(fibers[(i + 256) % 256], fibers[(i + 257) % 256], u - i)
       const shade =
-        58 + 191 * band + 21 * Math.sin(1.71 * u) + 22 * rng() + 12 * Math.sin(2 * theta + u * 0.182)
-      pixels.data.set([shade + 4, shade, shade - 3, 255], 4 * (x + y * 128))
+        69 + 177 * band + 14 * Math.sin(1.71 * u) + 24 * rng() + 12 * Math.sin(2 * theta + u * 0.182)
+      const loose = Math.max(blend((109 - y) / 108), blend((y - 221) / 34))
+      const alpha = blend((band + 0.157 - loose * 1.031) * 3.95)
+      pixels.data.set([shade + 4, shade, shade - 3, 255 * alpha], 4 * (x + y * 256))
     }
   ctx.putImageData(pixels, 0, 0)
   const map = new T.CanvasTexture(canvas)
-  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.wrapS = T.RepeatWrapping
   map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
+  map.anisotropy = 8
   return new T.MeshStandardMaterial({
     map,
+    alphaTest: 0.45,
+    alphaToCoverage: true,
     bumpMap: map,
-    bumpScale: 0.00056,
-    color: new T.Color().setScalar(1.86),
+    bumpScale: 0.00022,
+    color: new T.Color().setScalar(1.79),
     vertexColors: true,
-    roughness: 0.61,
-    envMapIntensity: 0.54,
+    roughness: 0.67,
+    envMapIntensity: 0.47,
   })
 }
 
@@ -301,11 +407,11 @@ const blend = (v: number) => {
 // A skull profile is sampled in horizontal sections. Negative heights are
 // below the cheekbones. Concentrate vertices around the mouth and brow.
 const profile = [
-  [-0.105, 0.001, 0.058, 0.056],
-  [-0.102, 0.021, 0.078, 0.029],
-  [-0.094, 0.035, 0.088, 0.003],
-  [-0.081, 0.051, 0.091, -0.023],
-  [-0.066, 0.062, 0.09, -0.046],
+  [-0.105, 0.001, 0.044, 0.042],
+  [-0.102, 0.021, 0.073, 0.022],
+  [-0.094, 0.038, 0.088, -0.005],
+  [-0.081, 0.053, 0.091, -0.037],
+  [-0.066, 0.0624, 0.09, -0.056],
   [-0.044, 0.068, 0.094, -0.067],
   [-0.026, 0.071, 0.096, -0.086],
   [-0.009, 0.074, 0.094, -0.1],
@@ -338,6 +444,7 @@ function shape(y: number) {
 
 export function skull(style: number, skin: number, boss: number, far = false) {
   const locks = new Part(),
+    wisps = new Part(),
     hat = new Part(),
     metal = new Part()
   const f = new Part(),
@@ -352,12 +459,13 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     clot = new T.Color(0x691e20)
   const socket = new T.Color(0x211418),
     ridge = new T.Color(0xe3c1a4)
+  const tipTint = new T.Color(0xc28972)
   const inside = new T.Color(0x170b0c),
     lipTint = new T.Color(0x7d4541)
   const shade = new T.Color()
   const [breadth, jawWidth, eyesApart, noseSize, mouthWidth, gap, slant] = [
     [0.97, 0.94, 0.032, 1.06, 0.032, 0.009, 0.003],
-    [0.91, 0.78, 0.03, 0.8, 0.027, 0.005, -0.002],
+    [0.91, 0.78, 0.03, 0.917, 0.027, 0.005, -0.002],
     [1.1, 1.08, 0.034, 1.22, 0.034, 0.009, 0.002],
     [0.99, 1.07, 0.031, 1.08, 0.03, 0.004, -0.004],
     [0.94, 0.88, 0.033, 0.84, 0.031, 0.01, -0.003],
@@ -369,7 +477,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
   // The bridge, tip and nasal wings move as a unit, including each nostril.
   const [bridge, tip, tipY, twist, canthus, eyelid, pupil] = [
     [1.1, 1.09, -0.013, 0.002, 0.11, 0.83, 0.0031],
-    [0.67, 0.76, -0.006, -0.0015, 0.2, 1.04, 0.0044],
+    [0.77, 0.93, -0.008, -0.0015, 0.2, 1.04, 0.0044],
     [0.91, 0.85, -0.012, 0.0005, -0.08, 1.08, 0.0037],
     [1.23, 1.14, -0.016, -0.003, -0.12, 0.64, 0.0027],
     [0.79, 0.86, -0.007, 0.0015, 0.15, 1.23, 0.002],
@@ -403,12 +511,21 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       ey = socketY(x),
       orb = bell(a - eyesApart, 0.021) * bell(y - ey, 0.015)
     const noseX = x - noseCenter(y)
-    const nose = bell(noseX, 0.011 * noseSize) * bell(y - 0.007, 0.031)
+    const height = y - tipY
+    const plane = height > 0 ? (height * 0.044) / (0.033 - tipY) : height
+    const nasal = relief(noseX / noseSize, plane)
+    const nasalWeight = blend((plane - 0.003) / 0.032)
+    const prominence = 0.56 + 0.53 * (tip + (bridge - tip) * nasalWeight)
+    const crest = bell(noseX / noseSize, 0.0077) * bell(plane - 0.019, 0.016)
+    const bulb = bell(noseX / noseSize, 0.0074) * bell(height, 0.0045)
+    const wing = bell(Math.abs(noseX) / noseSize - 0.0149, 0.0036) * bell(height + 0.002, 0.0046)
+    const groove = bell(Math.abs(noseX) / noseSize - 0.0121, 0.0027) * bell(height - 0.004, 0.0049)
+    const ala = bell(Math.abs(noseX) / noseSize - 0.018, 0.0035) * bell(height + 0.0005, 0.007)
+    const nostril = bell(Math.abs(noseX) / noseSize - 0.0083, 0.0035) * bell(height + 0.0067, 0.0015)
     const arch = bell(y - 0.031 - a * 0.18, 0.009) * bell(a - eyesApart, 0.024)
     const temple = bell(a - 0.068, 0.014) * bell(y - 0.019, 0.024)
     const malar = bell(a - 0.046, 0.019) * bell(y + 0.004, 0.014)
     const hollow = bell(a - 0.049, 0.015) * bell(y + 0.033, 0.022)
-    const alar = bell(Math.abs(noseX) - 0.012 * noseSize, 0.0065) * bell(y - tipY + 0.003, 0.007)
     const fold = bell(a - 0.016 + 0.51 * (y + 0.014), 0.003) * bell(y + 0.031, 0.019)
     const lids = bell(y - ey + 0.011 + (a - eyesApart) * 0.1, 0.003) * bell(a - eyesApart, 0.018)
     const cheek = bell(a - 0.032, 0.024) * bell(y + 0.018, 0.017)
@@ -429,7 +546,11 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       browFold -
       0.0027 * scar -
       0.015 * orb +
-      0.017 * bridge * nose +
+      prominence * nasal +
+      0.0047 * crest +
+      0.0017 * bulb +
+      0.0024 * wing -
+      0.0021 * groove +
       0.007 * arch -
       0.004 * temple +
       0.01 * malar -
@@ -438,18 +559,19 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       0.005 * cornerFold -
       0.0021 * lowerFold -
       0.026 * mouth +
-      0.012 * alar -
+      0.0003 * ala -
       0.003 * fold +
       0.003 * lids +
       0.002 * cheek +
       0.006 * chin +
       0.002 * philtrum +
-      0.019 * tip * bell(noseX, 0.01 * noseSize) * bell(y - tipY, 0.011) -
-      0.004 * bell(y - tipY + 0.01, 0.0035) * bell(x, 0.017) -
+      0.0024 * bell(noseX, 0.0036) * bell(height + 0.008, 0.0039) -
       0.002 * bell(a - 0.007, 0.0026) * bell(y - 0.042, 0.011) -
       0.003 * bell(y + 0.065, 0.005) * bell(x, 0.023)
     return {
       dz,
+      ala,
+      nostril,
       orb,
       scar,
       arch,
@@ -484,140 +606,189 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       0.013 * bell(Math.abs(a) - 1.24, 0.12)
     )
   }
-  const rows = far ? 35 : 108
-  f.surface(rows, far ? 46 : 112, (u, v) => {
-    const a = (u - 0.5) * tau - 0.53 * Math.sin((u - 0.5) * tau)
-    const t = Math.cos(a),
-      y = v * 0.246 - 0.105
-    const sh = shape(y),
-      w = sh.rx * width(y)
-    const x = w * Math.sin(a)
-    let z = (sh.front + sh.back + (sh.front - sh.back) * t) / 2
-    const { dz, orb, scar, arch, temple, hollow, lip, mouth, fold, lids, cheek, cornerFold, lowerFold } =
-      contour(x, y)
-    const front = blend(t * 2.3)
-    const grain = (rng() - 0.5) * 0.57 + 0.15 * Math.cos(385 * x + 2 * Math.sin(87 * y)) * Math.sin(287 * y)
-    const pit = scar * blend(0.38 + grain * 1.9)
-    const mottling = bell(x + 0.051 * woundSide, 0.016) * bell(y + 0.036, 0.024)
-    z += front * (dz - 0.0036 * pit)
-    shade
-      .copy(pale)
-      .lerp(ridge, front * arch * 0.18)
-      .lerp(
-        bruise,
-        front * clamp01(0.49 * hollow + 0.21 * temple + 0.28 * fold + 0.34 * lids + 0.15 * cheek + 0.86 * orb)
-      )
-      .lerp(socket, front * clamp01(orb * 1.15))
-      .lerp(clot, front * clamp01(mottling * (0.18 + grain) + 0.7 * scar + 0.69 * pit))
-      .lerp(inside, front * clamp01(pit * 0.91))
-    if (stubble && y < -0.01) {
-      const beard = blend((-0.033 - y + 0.027 * blend((Math.abs(x) - 0.034) / 0.039)) / 0.026)
-      shade.lerp(roots, beard * front * (0.58 + grain * 1.04))
-    }
-    shade
-      .lerp(lipTint, front * lip * (0.8 + 0.27 * grain))
-      .lerp(socket, front * clamp01(0.76 * cornerFold + 0.44 * lowerFold))
-      .lerp(inside, front * mouth)
-      .multiplyScalar(1 + grain * (0.44 + scar * 0.59))
-    if (hasHair) shade.lerp(roots, blend((y - hairline(a) + 0.007 + grain * 0.018) / 0.017))
-    return [x + grain * 0.00031, y, z + grain * 0.0009, shade, 0.312 + 0.151 * a]
-  })
+  const compress = 0.171 + 0.051 * Math.sin(style * 11.4)
+  // The denser nasal band samples the lower rim without raising the
+  // tessellation of the entire skull. Preserve the two poles at v=0,1.
+  const rows = far ? 37 : 121
+  f.surface(
+    rows,
+    far ? 46 : 120,
+    (u, v) => {
+      const a = (u - 0.5) * tau - 0.61 * Math.sin((u - 0.5) * tau)
+      const t = Math.cos(a),
+        y = (v - 0.059 * Math.sin(tau * (v - 0.365)) - 0.059 * Math.sin(tau * 0.365)) * 0.246 - 0.105
+      const sh = shape(y),
+        w = sh.rx * width(y)
+      const x = w * Math.sin(a)
+      let z = (sh.front + sh.back + (sh.front - sh.back) * t) / 2
+      const {
+        dz,
+        ala,
+        nostril,
+        orb,
+        scar,
+        arch,
+        temple,
+        hollow,
+        lip,
+        mouth,
+        fold,
+        lids,
+        cheek,
+        cornerFold,
+        lowerFold,
+      } = contour(x, y)
+      const front = blend(t * 2.3)
+      const grain = (rng() - 0.5) * 0.57 + 0.15 * Math.cos(385 * x + 2 * Math.sin(87 * y)) * Math.sin(287 * y)
+      const pit =
+        scar *
+        blend(0.46 + grain * 0.92 + 0.35 * Math.sin(883 * x + Math.cos(251 * y)) * Math.cos(503 * y + style))
+      const mottling = bell(x + 0.051 * woundSide, 0.016) * bell(y + 0.036, 0.024)
+      z += front * (dz - 0.0025 * pit)
+      shade
+        .copy(pale)
+        .lerp(ridge, front * arch * 0.18)
+        .lerp(
+          bruise,
+          front *
+            clamp01(0.49 * hollow + 0.21 * temple + 0.28 * fold + 0.34 * lids + 0.15 * cheek + 0.86 * orb)
+        )
+        .lerp(socket, front * clamp01(orb * 1.15))
+        .lerp(clot, front * clamp01(mottling * (0.18 + grain) + 0.7 * scar + 0.69 * pit))
+        .lerp(inside, front * clamp01(pit * 0.91))
+      const brow =
+        0.0325 + 0.0067 * Math.sin((Math.abs(x) - 0.015) * 67) + slant * x * 12 + Math.sin(style * 27) * 0.001
+      const taper = bell(Math.abs(x) - 0.033, 0.019)
+      shade.lerp(roots, front * bell(y - brow, 0.0033) * taper * (0.63 + grain * 0.52))
+      if (stubble && y < -0.01) {
+        const beard = blend((-0.033 - y + 0.027 * blend((Math.abs(x) - 0.034) / 0.039)) / 0.026)
+        shade.lerp(roots, beard * front * (0.58 + grain * 1.04))
+      }
+      const nasalX = Math.abs(x - noseCenter(y)) / noseSize
+      const height = y - tipY
+      const plane = height > 0 ? (height * 0.044) / (0.033 - tipY) : height
+      const cartilage = front * bell(height + 0.006, 0.007) * blend((0.021 - nasalX) / 0.005)
+      const column = bell(nasalX, 0.0044)
+      const bridgeShadow = front * bell(nasalX - 0.0106, 0.0047) * bell(plane - 0.019, 0.017)
+      const bridgeHighlight = front * bell(nasalX, 0.0047) * bell(plane - 0.012, 0.021)
+      const rim = front * bell(nasalX - 0.016, 0.0032) * bell(height + 0.002, 0.0055)
+      const recess = front * bell(nasalX - 0.0118, 0.0027) * bell(height - 0.004, 0.0048)
+      const underWing = front * bell(nasalX - 0.0138, 0.0058) * bell(height + 0.008, 0.0039)
+      const sidewall = front * bell(nasalX - 0.0182, 0.0028) * bell(height + 0.0013, 0.006)
+      const tipWarmth = front * bell(nasalX, 0.008) * bell(height, 0.0047)
+      f.wrapNormal(cartilage * (0.21 + 0.34 * column + 0.16 * rim))
+      shade
+        .lerp(bruise, 0.46 * bridgeShadow + 0.5 * recess + 0.28 * sidewall)
+        .lerp(socket, 0.33 * underWing)
+        .lerp(tipTint, 0.23 * tipWarmth)
+        .lerp(ridge, 0.27 * bridgeHighlight + 0.29 * cartilage * column + 0.15 * rim)
+        .lerp(lipTint, front * lip * (0.8 + 0.27 * grain))
+        .lerp(socket, front * clamp01(0.76 * cornerFold + 0.44 * lowerFold))
+        .lerp(bruise, front * ala * 0.38)
+        .lerp(
+          ridge,
+          front *
+            0.154 *
+            bell(Math.abs(x - noseCenter(y)) / noseSize - 0.0134, 0.0027) *
+            bell(y - tipY + 0.003, 0.0055)
+        )
+        .lerp(inside, front * clamp01(0.57 * nostril))
+        .lerp(inside, front * mouth)
+        .multiplyScalar(
+          (1 + grain * (0.44 + scar * 0.59)) *
+            (1 + 0.15 * bridgeHighlight + 0.16 * rim + 0.12 * column * cartilage)
+        )
+      shade.multiplyScalar(1 - (0.34 + 0.32 * (1 - front)) * blend((-y - 0.061) / 0.036))
+      if (hasHair) shade.lerp(roots, blend((y - hairline(a) + 0.012 + grain * 0.021) / 0.025))
+      return [
+        x + grain * 0.00031,
+        y + Math.max(0, -0.066 - y) * compress,
+        z + grain * 0.0009,
+        shade,
+        0.312 + 0.151 * a,
+      ]
+    },
+    0,
+    0.151 * tau
+  )
   // Clouded corneas retain an offset specular fleck. Most of the eye is
   // opaque skin-shaded geometry, so it receives the player's torch.
   const sclera = new T.Color(0xc3bca9),
     iris = new T.Color(style % 3 === 1 ? 0x889591 : 0x988c75)
   for (const s of [-1, 1]) {
-    const earX = 0.076 * breadth * s
-    f.oval(skin, earX, 0.002, -0.006, 0.012, 0.027, 0.018, s * -0.21, far ? 7 : 14)
-    f.oval(0x735149, earX + 0.008 * s, 0.002, 0.003, 0.005, 0.017, 0.009)
-    if (!far) {
-      // A folded helix surrounds the concha. The antihelix forks near
-      // the top and blends into the softer lobe at its lower end.
-      const fold: Vec[] = []
-      for (let i = 0; i <= 19; i++) {
-        const a = -1.31 + (4.95 * i) / 19
-        const y = 0.003 + 0.0204 * Math.sin(a)
-        fold.push([
-          earX + s * (0.008 + 0.055 * y - 0.0015 * Math.sin(a) ** 2),
-          y,
-          -0.0052 + 0.0121 * Math.cos(a),
-        ])
-      }
-      f.cord(skin, 0.0025, fold, 0.61, 7)
-      f.oval(0x402324, earX + s * 0.012, -0.0007, -0.0014, 0.0011, 0.006, 0.005, 0, 9)
-      f.cord(
-        0xa47966,
-        0.0019,
-        [
-          [earX + 0.008 * s, -0.012, 0],
-          [earX + 0.011 * s, -0.006, -0.007],
-          [earX + 0.012 * s, 0.003, -0.008],
-          [earX + 0.012 * s, 0.011, -0.005],
-          [earX + 0.011 * s, 0.016, 0.001],
-        ],
-        0.46
-      )
-      f.oval(skin, earX + 0.009 * s, -0.005, 0.0047, 0.0036, 0.0042, 0.0037)
-    }
+    f.ear(pale, s, style, breadth, far)
     const ex = eyesApart * s,
       ey = socketY(ex),
-      ez = zAt(ex, ey) + 0.008
+      ez = zAt(ex, ey) + 0.00574
     const wide = 0.0121 + (style % 3) * 0.0013 + 0.0012 * Math.sin(style * 3 + s)
     const open =
-      s === woundSide && style % 4 === 1 ? 0.0014 : eyelid * (0.0049 + 0.0017 * Math.cos(style * 11 + s))
+      s === woundSide && style % 4 === 1 ? 0.0014 : eyelid * (0.00488 + 0.00138 * Math.cos(style * 11 + s))
     const tilt = canthus * s
     const edgeY = (dx: number, vertical: number) =>
-      dx * tilt + open * vertical * (1 - (0.22 * s * dx) / wide) - 0.0012 * (dx / wide) ** 2
+      dx * tilt +
+      open * vertical * (1 - (0.2 * s * dx) / wide) * (vertical > 0 ? 0.91 + 0.12 * vertical : 0.95) -
+      0.00035 * (dx / wide) ** 2 +
+      0.00041 * Math.sin(dx * 189)
     const infectedSide = s === woundSide && style % 3 === 1
-    const offset = 0.0016 * Math.sin(style * 11 + s)
+    const cloud = s === woundSide ? (style % 3 === 0 ? 0.48 : style % 3 === 1 ? 0.12 : 0.84) : 0.045
+    const scleralHaze = new T.Color(style % 2 ? 0x978e72 : 0xafa88c)
+    const offset = 0.0027 * Math.sin(style * 11 + s)
+    const depth = (dx: number) => ez - dx * ex * 9.7 - 0.0014 * (dx / wide) ** 2
     f.surface(far ? 4 : 10, far ? 12 : 32, (u, v) => {
       const a = u * tau
       const dx = Math.sin(a) * wide * v
       const dy = edgeY(dx, Math.cos(a) * v)
-      const r = Math.hypot(dx - offset, dy + 0.0004)
+      const r = Math.hypot(dx - offset, dy + 0.0006)
       shade
         .copy(sclera)
-        .lerp(iris, blend((0.007 - r) / 0.002))
-        .lerp(socket, (style % 3 === 0 ? 0.87 : 0.49) * blend((pupil - r) / 0.0016))
+        .lerp(socket, 0.5 * bell(r - 0.0057, 0.0011))
+        .lerp(iris, blend((0.0059 - r) / 0.0013))
+        .lerp(socket, (style % 3 === 0 ? 0.93 : 0.63) * blend((pupil + 0.00045 - r) / 0.0013))
+        .lerp(scleralHaze, cloud * blend((0.0078 - r) / 0.0051))
         .lerp(clot, infectedSide ? 0.69 : 0.05)
-        .lerp(clot, 0.52 * blend((v - 0.58) / 0.42))
-        .multiplyScalar(1 - 0.45 * blend((dy + 0.001) / 0.005))
-      return [ex + dx, ey + dy, ez + 0.003 * (1 - v * v) - dx * ex * 10, shade]
+        .lerp(clot, 0.52 * blend((v - 0.58) / 0.42) + 0.24 * blend(((-dx * s) / wide - 0.71) / 0.29))
+        .multiplyScalar(
+          (1 - 0.58 * blend((dy + 0.001) / 0.005)) * (1 - 0.42 * blend((Math.abs(dx) - 0.007) / 0.008))
+        )
+      return [ex + dx, ey + dy, depth(dx) + 0.00227 * (1 - v * v), shade]
     })
     // Bridge the cornea to the recessed eye socket with a swollen lid.
     // Reuse the canthus curve to keep lateral views free of an open edge.
     if (!far)
-      f.surface(6, 32, (u, v) => {
+      f.surface(9, 38, (u, v) => {
         const a = u * tau,
           lateral = Math.sin(a),
           vertical = Math.cos(a)
         const ox = lateral * wide
-        const x = ex + ox * (0.96 + 0.45 * v)
-        const y = ey + edgeY(ox, vertical * 0.9) + vertical * v * (0.008 + 0.003 * Number(infectedSide))
+        const x = ex + ox * (0.965 + 0.61 * v)
+        const y = ey + edgeY(ox, vertical * 0.96) + vertical * v * (0.0108 + 0.0014 * Number(infectedSide))
         const ridge = Math.sin(Math.PI * v)
         const z =
-          (ez - ox * ex * 10 + 0.0007) * (1 - v) +
+          (depth(ox) + 0.00066) * (1 - v) +
           (zAt(x, y) - 0.0012) * v +
-          ridge * (vertical > 0 ? 0.0025 : 0.001)
+          ridge * (vertical > 0 ? 0.0011 : 0.0008) -
+          0.00119 * bell(v - 0.64, 0.136) * Math.abs(vertical)
         shade
           .copy(vertical > 0.1 ? socket : lipTint)
           .lerp(bruise, v)
-          .lerp(pale, 0.19 * ridge)
+          .lerp(pale, 0.124 * ridge + 0.37 * blend(v))
+          .lerp(socket, 0.53 * bell(v - 0.65, 0.15) * Math.abs(vertical))
         if (infectedSide) shade.lerp(clot, 0.28)
         return [x, y, z, shade]
       })
     const glint = boss === 3 ? 0x54ded0 : boss >= 0 ? 0xedb768 : 0x9dada4
-    eyes.oval(
-      glint,
-      ex + offset - 0.0013,
-      ey + Math.min(0.0011, open * 0.42),
-      ez + 0.0031,
-      far ? 0.0028 : 0.00087,
-      far ? 0.0018 : 0.00085,
-      0.00068,
-      0,
-      7
-    )
+    if (open >= 0.002)
+      eyes.oval(
+        glint,
+        ex + offset - 0.0013,
+        ey + Math.min(0.0011, open * 0.42),
+        depth(offset - 0.0013) + 0.00228,
+        far ? 0.0022 : 0.0007,
+        far ? 0.0016 : 0.00069,
+        0.00068,
+        0,
+        7
+      )
     if (!far) {
       for (const k of [-1, 1]) {
         const lid: Vec[] = [],
@@ -628,20 +799,46 @@ export function skull(style: number, skin: number, boss: number, far = false) {
             dy = edgeY(dx, k * Math.cos(angle))
           const x = ex + dx,
             y = ey + dy
-          lid.push([x, y, ez - dx * ex * 10])
+          lid.push([x, y, depth(dx)])
           crease.push([x, y + k * 0.0037, zAt(x, y + k * 0.0037) + 0.0006])
         }
-        f.cord(k > 0 ? 0x492826 : 0x88524c, 0.0015, lid, 0.78, 5)
-        f.cord(k > 0 ? 0x432e2c : 0x765349, 0.00067, crease, 0.7, 4)
+        f.cord(k > 0 ? 0x492826 : 0x88524c, 0.00081, lid, 0.55, 5)
+        f.cord(k > 0 ? 0x432e2c : 0x765349, 0.00039, crease, 0.46, 4)
       }
-      for (let i = 0; i < 39; i++) {
+      // Short lashes break the lid margin into individual dark accents.
+      const fringe = createSeededRandom(style * 404 + 22 + s)
+      for (let k = 0; k < 23; k++) {
+        const a = (k / 22 - 0.5) * 2.39
+        const dx = wide * Math.sin(a)
+        const x = ex + dx,
+          y = ey + edgeY(dx, Math.cos(a))
+        const z = depth(dx)
+        const len = 0.00156 + 0.0029 * fringe()
+        f.cord(
+          hair,
+          0.000295,
+          [
+            [x, y, z],
+            [x + 0.45 * s * len, y - 0.00031, z + 0.65 * len],
+            [x + s * 0.64 * len, y + 0.37 * len, z + len],
+          ],
+          0.047,
+          3
+        )
+      }
+      for (let i = 0; i < 53; i++) {
         const x = s * (0.012 + 0.042 * rng()),
-          y = 0.031 + 0.007 * Math.sin((Math.abs(x) - 0.015) * 65) + rng() * 0.005
+          y =
+            0.0299 +
+            0.0067 * Math.sin((Math.abs(x) - 0.015) * 67) +
+            rng() * 0.0047 +
+            slant * x * 12 +
+            Math.sin(style * 27) * 0.001
         const dx = s * (0.002 + rng() * 0.005),
           dy = 0.0017 + Math.cos(Math.abs(x) * 75) * 0.002
         f.cord(
           i % 4 ? hair : 0x523e36,
-          0.00083,
+          0.000446,
           [
             [x, y, zAt(x, y) + 0.0004],
             [x + dx, y + dy, zAt(x + dx, y + dy) + 0.0006],
@@ -663,19 +860,29 @@ export function skull(style: number, skin: number, boss: number, far = false) {
         f.cord(i % 2 ? 0x704e49 : blood, 0.00048, path, 0.12, 4)
       }
     }
-    const ny = tipY - 0.0062,
-      nx = 0.009 * noseSize * s + noseCenter(ny)
-    f.oval(0x2e1d19, nx, ny, zAt(nx, ny), 0.0033 * noseSize, 0.00155, 0.0017, 0.32 * s, 10)
+    if (!far) {
+      // A dark recessed opening follows the cartilage, including on the
+      // oblique underside of the tip where the skin turns in sharply.
+      f.surface(4, 18, (u, v) => {
+        const a = tau * u
+        const tilt = Math.sin(a) * v
+        const y = tipY - 0.0063 + s * 0.00125 * Math.cos(a) * v + 0.00058 * tilt
+        const x = s * noseSize * (0.0083 + 0.00335 * tilt) + noseCenter(y)
+        shade.copy(inside).lerp(bruise, 0.37 + 0.62 * v * v)
+        return [x, y, zAt(x, y) + 0.00084 * (1 - v * 0.61), shade]
+      })
+    }
   }
   if (stubble && !far) {
     const beardRng = createSeededRandom(style * 51 + 27)
     for (let i = 0; i < 451; i++) {
       const x = (beardRng() - 0.5) * 0.122,
-        y = -0.016 - beardRng() * 0.081
+        scanY = -0.016 - beardRng() * 0.081,
+        y = scanY + Math.max(0, -0.066 - scanY) * compress
       const moustache = y < -0.022 && y > -0.034 && Math.abs(x) < 0.024
       if (Math.abs(x) > shape(y).rx * width(y) * 0.93) continue
       if (!moustache && y > -0.066 + 0.05 * blend((Math.abs(x) - 0.019) / 0.039)) continue
-      const z = zAt(x, y)
+      const z = zAt(x, scanY)
       const length = (style === 3 ? 0.009 : 0.004) * beardRng()
       f.cord(
         hair,
@@ -717,10 +924,10 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     decay = new T.Color(0x341b12),
     ivory = new T.Color()
   const recess = (x: number, k: number) =>
-    0.0884 - 11.5 * x * x - 0.0049 * blend((Math.abs(x) / mouthWidth - 0.6) / 0.36) - (k < 0 ? 0.0043 : 0)
+    0.0886 - 12.3 * x * x - 0.0057 * blend((Math.abs(x) / mouthWidth - 0.6) / 0.36) - (k < 0 ? 0.00495 : 0)
   const gumY = (x: number, k: number) =>
-    0.58 * (-0.044 + (0.38 * slant * x) / mouthWidth + k * (0.0074 + 0.16 * gap + 0.55 * x * x)) +
-    0.42 * (mouthY(x) + k * (opening(x) - 0.0007))
+    0.33 * (-0.044 + (0.38 * slant * x) / mouthWidth + k * (0.0074 + 0.16 * gap + 0.55 * x * x)) +
+    0.67 * (mouthY(x) + k * (opening(x) + 0.00015))
 
   for (const k of [1, -1]) {
     const arch = k > 0 ? f : jaw
@@ -730,13 +937,16 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       arch.surface(34, 10, (u, v) => {
         const x = (v - 0.5) * mouthWidth * 1.85,
           angle = tau * u
-        const s = 0.0011 * Math.cos(x * (k > 0 ? 700 : 842))
-        const edge = 0.0058 * Math.cos(angle)
-        shade.copy(gum).lerp(inside, blend((k * edge + 0.0016) / 0.004))
+        const s = 0.00086 * Math.cos(x * (k > 0 ? 700 : 842))
+        const edge = 0.0064 * Math.cos(angle)
+        shade
+          .copy(gum)
+          .lerp(inside, blend((k * edge + 0.0007) / 0.0056))
+          .multiplyScalar(1 + 0.08 * Math.cos(x * 512))
         return [
           x,
           gumY(x, k) + edge + k * (0.0035 + s),
-          recess(x, k) - 0.0019 + 0.003 * Math.sin(angle),
+          recess(x, k) - 0.0017 + 0.0034 * Math.sin(angle),
           shade,
         ]
       })
@@ -744,7 +954,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     for (const side of [-1, 1]) {
       let edge = 0.00015
       for (let i = 0; i < (far ? 3 : 5); i++) {
-        const w = (k > 0 ? 0.00436 : 0.00348) * (1 - 0.065 * i)
+        const w = (k > 0 ? 0.004 : 0.00295) * (1 - 0.044 * i + 0.074 * Math.sin(i * 3 + style))
         const x = side * (edge + w)
         edge += 2 * w + 0.00014
         if (Math.abs(x) > mouthWidth - 0.002 || rng() < (i === 2 ? 0.24 : i === 1 ? 0.1 : 0.017)) continue
@@ -753,7 +963,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
         const h =
           fracture *
           Math.min(
-            (k > 0 ? 0.0109 : 0.0075) * (0.69 + 0.4 * rng()) * (i === 2 ? 1.19 : 1),
+            (k > 0 ? 0.0108 : 0.0086) * (0.705 + 0.335 * rng()) * (i === 2 ? 1.19 : 1),
             (k > 0 ? 0.011 : 0.0078) + 0.002 * Math.sin(i * 7 + style)
           )
         const z = recess(x, k) + 0.00074 * (rng() - 0.5)
@@ -771,11 +981,11 @@ export function skull(style: number, skin: number, boss: number, far = false) {
             dz = Math.cos(a),
             e = k > 0 ? 1 - v : v
           const end = blend((e - 0.78) / 0.22)
-          const crown = 0.64 + 0.39 * blend(e / 0.45) - end * (i === 2 ? 0.79 : 0.18)
+          const crown = 0.692 + 0.308 * blend(e / 0.6) - end * (i === 2 ? 0.76 : 0.14)
           const cusp = (i === 2 ? 0.28 : 0.073) * Math.abs(dx) ** 2
           const cut = 0.32 * chip * bell(dx - offset, 0.28)
           const vx = w * crown * dx
-          const d = (0.0017 + 0.0006 * Math.sin(Math.PI * e) - 0.0013 * end) * dz
+          const d = (0.0017 + 0.0006 * Math.sin(Math.PI * e) - 0.001685 * end) * dz
           const y = line - k * h * (e - end * (cusp + cut + dx * tilt * 43))
           shade
             .copy(ivory)
@@ -787,201 +997,36 @@ export function skull(style: number, skin: number, boss: number, far = false) {
                   cut
               )
             )
-          shade.multiplyScalar((k > 0 ? 0.88 : 0.61) + 0.14 * dz + 0.085 * Math.cos(dx * 9))
+          shade.multiplyScalar(
+            (k > 0.0 ? 0.85 : 0.61) + 0.14 * dz + 0.085 * Math.cos(dx * 9) - 0.17 * Math.abs(dx) ** 5
+          )
           return [x + vx + tilt * e - d * rot, y, z + d + vx * rot + e * 0.0006, shade]
         })
       }
     }
   }
-  jaw.oval(0x47191c, 0, -0.053, 0.071, 0.018, 0.005, 0.01)
+  // The underside of the tongue stays behind the moving lower incisors.
+  if (far) jaw.oval(0x47191c, 0, -0.053, 0.071, 0.018, 0.005, 0.01)
+  else {
+    const tongue = new T.Color(0x602c2e)
+    jaw.surface(12, 24, (u, v) => {
+      const phase = (v - 0.5) * Math.PI,
+        a = u * tau
+      const radius = Math.cos(phase)
+      const x = 0.019 * Math.sin(a) * radius
+      const y = -0.052 + 0.0078 * Math.sin(phase) - 0.00155 * bell(x, 0.0034)
+      const z = 0.068 + 0.0122 * Math.cos(a) * radius
+      shade.copy(tongue).lerp(inside, 0.21 + 0.45 * bell(x, 0.0029) + 0.21 * (1 - v))
+      return [x, y, z, shade]
+    })
+  }
   const jawWeight = (x: number, y: number) => {
     const g = Math.max(0.0039, opening(x))
     const local = blend((mouthY(x) + g - y) / (g * 2))
     const broad = blend((-0.037 - y) / 0.023)
     return local + (broad - local) * blend((Math.abs(x) - mouthWidth + 0.003) / 0.017)
   }
-  if (hasHair) {
-    const long = style === 1 || style === 4,
-      short = style === 3 || style === 6
-    const side = style % 2 ? 1 : -1
-    const point = (a: number, t: number, puff: number): Vec => {
-      const base = hairline(a)
-      const y = 0.142 - (0.142 - base) * t * t
-      const { rx, front, back } = shape(Math.min(0.141, y))
-      const lift = (short ? 0.0034 : long ? 0.0097 : 0.008) + 0.0018 * Math.sin(3 * a + style)
-      const vol = lift + puff
-      const z = (front + back) / 2 + (front - back) * Math.cos(a) * 0.5
-      return [(rx * width(y) + vol) * Math.sin(a), y + vol * (1 - t * t), z + vol * Math.cos(a)]
-    }
-    const hairColor = new T.Color()
-    locks.surface(
-      far ? 8 : 22,
-      far ? 32 : 89,
-      (u, v) => {
-        const a = (u - 0.5) * tau,
-          t = 1 - v
-        const [x, y, z] = point(a, t, 0.0019 * Math.sin(a * 17 + t * 7) - 0.013 * blend((t - 0.84) / 0.16))
-        hairColor.copy(roots).multiplyScalar(0.58 + 0.61 * rng())
-        return [x, y, z, hairColor]
-      },
-      3.9
-    )
-    if (long) {
-      // A closed volume behind the loose strands prevents see-through
-      // hair at oblique views and retains the silhouette in the far model.
-      locks.surface(
-        far ? 5 : 11,
-        far ? 20 : 66,
-        (u, v) => {
-          const a = u * tau,
-            front = blend((Math.cos(a) - 0.045) / 0.52),
-            b = Math.sin(a)
-          const base = hairline(Math.atan2(b, Math.cos(a)))
-          const t = 1 - v
-          const cut =
-            (style === 1 ? 0.129 : 0.097) + 0.014 * Math.sin(11 * a) + 0.012 * Math.cos(7 * a + style)
-          const [x, y, z] = point(a, 1, 0.003)
-          const tx = x * (1 + 0.055 * Math.sin(t * 4)) + 0.0036 * Math.sin(49 * a + t * 4)
-          hairColor.copy(roots).multiplyScalar(0.46 + 0.37 * Math.sin(a * 37) + rng() * 0.22)
-          return [
-            tx,
-            front * base + (1 - front) * (y - t * cut),
-            z - 0.011 * t * t - 0.016 * front,
-            hairColor,
-          ]
-        },
-        3.9
-      )
-    }
-    if (!far) {
-      // Asymmetric side part. The clumps are thin and curved, with loose
-      // wisps extending past the hairline rather than a solid straight fringe.
-      // A soft, flattened bundle follows the tangent of the scalp. Each
-      // includes several longitudinal pigment bands, a shadowed root
-      // and a narrowing tip. The thinner fibres below break its outline.
-      const count = short ? 92 : long ? 149 : 121
-      const groups = short ? 31 : long ? 53 : 43
-      for (let i = 0; i < groups; i++) {
-        const a = tau * ((i + 0.68 * rng()) / groups - 0.5)
-        const front = blend((Math.cos(a) - 0.33) / 0.56)
-        const part = style === 4 ? 1 : style === 1 ? Math.sign(a + 0.14) : side * Math.sign(side * a - 0.53)
-        const curl = part * (0.22 + front * 0.51 + rng() * 0.22)
-        const span = short ? 0.003 + 0.002 * rng() : 0.0051 + 0.0039 * rng()
-        const randomLength = rng()
-        const fringe = long ? Math.max(0, Math.cos(a)) ** 4 : 0
-        const weight = 0.53 + 0.83 * rng()
-        const lift = (short ? 0.002 : 0.003) + 0.0031 * rng()
-        const cut = short
-          ? 0.006 * rng()
-          : front > 0.4
-            ? (0.003 + 0.038 * rng() ** 2) * (1 - 0.68 * fringe) + (style === 5 ? 0.017 : 0)
-            : long
-              ? (style === 4 ? 0.067 : 0.103) + 0.064 * rng()
-              : rng() * 0.028
-        const extend = long && front <= 0.4 ? 8 : 4
-        const path: T.Vector3[] = []
-        for (let j = 0; j <= 11; j++) {
-          const u = j / 11,
-            t = 0.16 + (0.83 + (randomLength - 0.5) * 0.091 - (short ? 0.041 : 0.028 * fringe)) * u
-          const b = a - curl * (1 - u) ** 1.3 + 0.068 * Math.sin(6 * u + a) + u ** 2 * part * fringe * 0.38
-          path.push(new T.Vector3(...point(b, t, lift * Math.sin(t * 2.68) - 0.008 * (1 - u) ** 3)))
-        }
-        const root = path[11]
-        for (let j = 1; j <= extend; j++) {
-          const t = j / extend
-          path.push(
-            new T.Vector3(
-              root.x +
-                t * cut * part * (0.069 + front * 0.56) +
-                t * 0.006 * Math.sin(a * 6 + 4 * t) +
-                t * fringe * part * 0.009,
-              root.y - cut * t,
-              root.z - 0.015 * t * t * (1 - front) + front * 0.003 * Math.sin(t * 3)
-            )
-          )
-        }
-        // Relax the transition where the lock lifts clear of the temple.
-        const smooth = path.map((p) => p.clone())
-        for (let j = 1; j < path.length - 1; j++)
-          path[j]
-            .multiplyScalar(0.54)
-            .addScaledVector(smooth[j - 1], 0.23)
-            .addScaledVector(smooth[j + 1], 0.23)
-        const outward = new T.Vector3(),
-          across = new T.Vector3(),
-          along = new T.Vector3()
-        locks.surface(
-          path.length - 1,
-          12,
-          (u, v) => {
-            const j = Math.round(v * (path.length - 1)),
-              p = path[j]
-            if (!u) {
-              along.subVectors(path[Math.min(path.length - 1, j + 1)], path[Math.max(0, j - 1)]).normalize()
-              outward.set(p.x, Math.max(0, p.y - 0.061), p.z + 0.011).normalize()
-              across.crossVectors(along, outward).normalize()
-              outward.crossVectors(across, along).normalize()
-            }
-            const start = long && front < 0.4 ? 0.76 : 0.43
-            const end = blend((v - start) / (1 - start))
-            const w = span * (0.63 + 0.37 * blend(v / 0.21) - 0.97 * end)
-            const phase = u * tau + Math.PI
-            const stripes = Math.cos(phase * 5 + i) + 0.65 * Math.sin(phase * 3 - 0.9 * v)
-            const dx = w * Math.sin(phase),
-              dz = 0.31 * w * Math.cos(phase) * (1 + 0.14 * stripes)
-            hairColor.copy(roots).multiplyScalar(weight * (0.83 + 0.21 * stripes + 0.18 * v))
-            return [
-              p.x + across.x * dx + outward.x * dz,
-              p.y + across.y * dx + outward.y * dz,
-              p.z + across.z * dx + outward.z * dz,
-              hairColor,
-            ]
-          },
-          0.44 + 0.13 * Math.cos(a * 7)
-        )
-      }
-      for (let i = 0; i < count; i++) {
-        const a = tau * (rng() - 0.5),
-          front = blend((Math.cos(a) - 0.4) / 0.52)
-        const strand: Vec[] = []
-        const curl = 0.22 + front * 0.54 + rng() * 0.16
-        const part = side * Math.sign(a * side - 0.42)
-        const wave = 0.08 * rng(),
-          puff = 0.003 + rng() * (short ? 0.004 : 0.007)
-        for (let j = 0; j <= 9; j++) {
-          const u = j / 9,
-            t = 0.36 + 0.64 * u
-          const b = a - curl * part * (1 - u) ** 2 + wave * Math.sin(7 * u + a)
-          strand.push(point(b, t, puff * Math.sin(2.4 * t)))
-        }
-        const [x, y, z] = strand[9]
-        const len = short
-          ? 0.018 * rng()
-          : front > 0.55
-            ? 0.006 + rng() ** 2 * 0.068
-            : long
-              ? (style === 4 ? 0.064 : 0.103) + rng() * 0.065
-              : rng() * 0.032
-        const sweep = part * (0.012 + front * 0.52) * len
-        for (let j = 1; j <= 4; j++) {
-          const t = j / 4
-          strand.push([
-            x + sweep * t * 0.65 + 0.007 * Math.sin(a * 5 + t * 4) * t,
-            y - len * t,
-            z + front * 0.005 * Math.sin(t * 3) - t * t * 0.014 * (1 - front),
-          ])
-        }
-        const hue = roots.clone().multiplyScalar(0.43 + rng() * 1.01)
-        locks.cord(
-          hue.getHex(),
-          (i % 3 ? 0.00088 : 0.00159) * (short ? 0.61 : 1) * (0.5 + rng() * 0.68),
-          strand,
-          0.023,
-          4
-        )
-      }
-    }
-  }
+  if (hasHair) groom(locks, wisps, roots, style, far, hairline, width, shape)
   function badge(y: number, z: number, radius: number) {
     const rim: Vec[] = []
     const steps = far ? 10 : 32
@@ -1060,17 +1105,31 @@ export function skull(style: number, skin: number, boss: number, far = false) {
     for (const s of [-1, 1]) {
       for (let i = 0; i < 5; i++) {
         const y = 0.074 - i * 0.024
-        eyes.cord(
-          0x49d6c4,
-          0.0024,
-          [
-            [s * 0.017, y, 0.091],
-            [s * 0.033, y + 0.007, 0.082],
-            [s * 0.055, y - 0.007, 0.072],
-            [s * 0.074, y, 0.04],
-          ],
-          0.25
-        )
+        const vessel = createSeededRandom(371 + 17 * i + 13 * s)
+        const branch: Vec[] = []
+        const startY = [0.06, 0.057, 0.043, -0.004, -0.017][i]
+        const startX = [0.017, 0.041, 0.059, 0.067, 0.066][i]
+        const tipX = [0.013, 0.052, 0.043, 0.038, 0.05][i]
+        const endY = [0.033, 0.024, 0.003, -0.033, -0.048][i] + 0.013 * vessel()
+        const samples = far ? 4 : 11
+        for (let k = 0; k <= samples; k++) {
+          const t = k / samples
+          const x =
+            s * (startX + t * (tipX - startX) + 0.0025 * Math.sin(t * 9 + i + s) + 0.003 * (vessel() - 0.5))
+          const y = startY + t * (endY - startY) + 0.003 * (vessel() - 0.5)
+          branch.push([x, y, zAt(x, y) + 0.00087])
+        }
+        eyes.cord(i % 2 ? 0x36ada5 : 0x56cabe, far ? 0.00186 : 0.00127, branch, 0.19, 5)
+        if (!far) {
+          const [x, y, z] = branch[4]
+          const fork: Vec[] = [[x, y, z]]
+          for (let k = 1; k <= 5; k++) {
+            const dx = x - k * s * 0.0026 + 0.002 * (vessel() - 0.5)
+            const dy = y - k * 0.0016 + 0.002 * (vessel() - 0.5)
+            fork.push([dx, dy, zAt(dx, dy) + 0.0007])
+          }
+          eyes.cord(0x358c83, 0.00072, fork, 0.12, 4)
+        }
         f.cord(
           0x426f6d,
           0.018,
@@ -1108,7 +1167,7 @@ export function skull(style: number, skin: number, boss: number, far = false) {
       0.001,
       32
     )
-    hat.oval(0x111820, 0, 0.078, 0.093, 0.105, 0.009, 0.095)
+    hat.oval(0x111820, 0, 0.078, 0.093, 0.105, 0.009, 0.095, 0, far ? 12 : 32)
     metal.loft(
       0xd2ab59,
       [
@@ -1142,11 +1201,40 @@ export function skull(style: number, skin: number, boss: number, far = false) {
         [0.167, 0.061, 0.071],
         [0.171, 0.002, 0.002],
       ],
-      0.004
+      0.0024,
+      far ? 18 : 42
     )
-    hat.oval(0x34454b, 0, 0.108, 0.117, 0.044, 0.044, 0.012)
-    metal.oval(0xa9bab6, 0, 0.108, 0.124, 0.035, 0.035, 0.011)
-    metal.oval(0x151e20, 0, 0.108, 0.134, 0.012, 0.012, 0.006)
+    hat.loft(
+      0x2e393e,
+      [
+        [0.089, 0.108, 0.128],
+        [0.092, 0.11, 0.129],
+        [0.119, 0.109, 0.126],
+        [0.122, 0.103, 0.122],
+      ],
+      0.0006,
+      far ? 16 : 40
+    )
+    const ringSegments = far ? 12 : 32
+    hat.oval(0x34454b, 0, 0.108, 0.121, 0.044, 0.044, 0.016, 0, ringSegments)
+    metal.oval(0xa9bab6, 0, 0.108, 0.129, 0.035, 0.035, 0.011, 0, ringSegments)
+    metal.oval(0x151e20, 0, 0.108, 0.139, 0.012, 0.012, 0.006, 0, far ? 10 : 20)
+    if (!far) {
+      for (const r of [0.037, 0.034, 0.012]) {
+        const path: Vec[] = []
+        for (let i = 0; i <= 40; i++)
+          path.push([
+            Math.sin((i * tau) / 40) * r,
+            0.108 + Math.cos((i * tau) / 40) * r,
+            r < 0.02 ? 0.141 : 0.132,
+          ])
+        metal.cord(r === 0.034 ? 0x525c60 : 0xbec4bf, 0.00148, path, 1, 6)
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (tau * i) / 8
+        metal.oval(0xb8c4bd, 0.041 * Math.sin(a), 0.108 + 0.041 * Math.cos(a), 0.129, 0.00194, 0.00194, 0.002)
+      }
+    }
   }
-  return { f, eyes, jaw, locks, hat, metal, upperStart, jawWeight }
+  return { f, eyes, jaw, locks, wisps, hat, metal, upperStart, jawWeight }
 }

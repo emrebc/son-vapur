@@ -27,6 +27,7 @@ Referans olarak **Back 4 Blood** seçildi. Karşılaştırma yayımlanmış bilg
 
 ## Varlıklar ve lisanslar
 
+- [Blender kaynakları](BLENDER.md) bu proje için üretilen yüz, eldiven ve mekanik ayrıntıları içerir. İlk geometri Blender’ın Python arayüzüyle oluşturuldu. Oyun bu sahnelerden çıkarılmış GLB dosyalarını ve sayısal yüz verisini kullanır.
 - Sesler ve özgün enstrümantal jenerik OpenAI Sound ile üretildi. MP3 örnekleri tarayıcıda Web Audio ve HTML ses öğesiyle çalınır. Menü görseli OpenAI ImageGen ile bu oyun için oluşturuldu. Oyun sırasında mekânlar ve karakterler Three.js tarafından gerçek zamanlı çizilir.
 - [Poly Haven CC0](https://polyhaven.com/license) doku taramaları yerelde JPG olarak saklanır. [Tuğla](https://polyhaven.com/a/broken_brick_wall), [Arnavut kaldırımı](https://polyhaven.com/a/cobblestone_floor_08), [beton](https://polyhaven.com/a/cracked_concrete), [sıva](https://polyhaven.com/a/damaged_plaster), [karo](https://polyhaven.com/a/dirty_tiles), [kot](https://polyhaven.com/a/denim_fabric), [metal levha](https://polyhaven.com/a/metal_plate_02), [sıvalı tuğla](https://polyhaven.com/a/rough_plaster_brick_04), [paslı metal](https://polyhaven.com/a/rusty_metal_03), [kepenk](https://polyhaven.com/a/rusty_metal_shutter) ve [eskitilmiş tahta](https://polyhaven.com/a/weathered_planks) kullanılır.
 - Aynı kaynaktan [çöp poşeti](https://polyhaven.com/a/trashbag), [paslı kutu](https://polyhaven.com/a/can_rusted) ve [karton koli](https://polyhaven.com/a/cardboard_box_01) modelleri yerel GLB dosyalarına dönüştürüldü.

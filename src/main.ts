@@ -50,6 +50,36 @@ function refresh() {
   if (page === 'shop') {
     init()
     display.preview(choice, config.skin[choice])
+    const panel = $('#preview')
+    panel.onpointerdown = (event) => {
+      if (event.button === 0) panel.setPointerCapture(event.pointerId)
+    }
+    panel.onpointermove = (event) => {
+      if (panel.hasPointerCapture(event.pointerId))
+        display.turn(event.movementX * 0.012, event.movementY * 0.009)
+    }
+    panel.ondblclick = () => display.resetInspection()
+    panel.onkeydown = (event) => {
+      const dir = event.code === 'ArrowLeft' ? -1 : event.code === 'ArrowRight' ? 1 : 0
+      if (dir) display.turn(dir * 0.28, 0)
+      else if (event.code === 'Enter' || event.code === 'Home') display.resetInspection()
+      else return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    // Inspect any finish, even on a locked weapon. Only purchase() changes
+    // inventory, currency or the currently equipped finish.
+    let current = config.skin[choice]
+    const sample = (index: number) => {
+      if (index === current || page !== 'shop' || !panel.isConnected) return
+      current = index
+      display.preview(choice, index)
+    }
+    document.querySelectorAll<HTMLButtonElement>('.skins button').forEach((button, index) => {
+      button.onpointerenter = button.onfocus = () => sample(index)
+      button.onblur = () => sample(config.skin[choice])
+    })
+    $('.skins').onpointerleave = () => sample(config.skin[choice])
   }
 }
 function capture() {
@@ -79,7 +109,10 @@ function navigate(next: Page) {
     view = undefined
     run = undefined
   }
-  if (page === 'shop') choice = config.weapon
+  if (page === 'shop') {
+    choice = config.weapon
+    display?.resetInspection()
+  }
   if (page === 'play') {
     prev = performance.now()
     audio.ambient(run!.index)
@@ -285,7 +318,8 @@ function loop(now: number) {
     const title = !config.volume ? 'SESSİZ' : audio.soundtrack ? 'JENERİK AÇIK' : 'JENERİĞİ ÇAL'
     if (status && status.textContent !== title) status.textContent = title
   }
-  if (page === 'shop') display.drawPreview($('#preview').getBoundingClientRect(), now * 0.001)
+  if (page === 'shop')
+    display.drawPreview($('#preview').getBoundingClientRect(), config.reduced ? 0 : now * 0.001)
   if (page !== 'play' || !run || !view) return
   input.side = key('KeyD') - key('KeyA')
   input.forward = key('KeyW') - key('KeyS')

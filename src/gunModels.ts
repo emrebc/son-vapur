@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createSeededRandom } from './random'
+import { ornament } from './armory'
 import { skins, weapons } from './data'
 
 // Mechanical parts are drawn in millimetres, with a single 1:1000 conversion
@@ -10,18 +11,104 @@ type Mat = T.Material
 const pi = Math.PI
 // Keep the small CPU-side artwork across shop previews and retries, while
 // each model owns and disposes its own GPU textures. Bounded by 6 stamps,
-// 4 finishes, one leather and one wood tile.
+// 4 finishes, two receiver weathering maps, leather, wood and roughness.
 const artwork = new Map<string, HTMLCanvasElement>()
-function texture(kind: 'steel' | 'wood' | 'leather' | 'stamp', id = 0, finish = 0) {
+type Pattern = 'steel' | 'wood' | 'leather' | 'stamp' | 'roughness' | 'receiver'
+function texture(kind: Pattern, id = 0, finish = 0) {
   const key = kind + '-' + id + '-' + finish
   if (!artwork.has(key)) artwork.set(key, drawTile(kind, id, finish))
   const t = new T.CanvasTexture(artwork.get(key)!)
-  t.colorSpace = T.SRGBColorSpace
+  t.name = kind
+  t.colorSpace = kind === 'roughness' ? T.NoColorSpace : T.SRGBColorSpace
   t.wrapS = t.wrapT = T.RepeatWrapping
   t.anisotropy = 4
   return t
 }
-function drawTile(kind: 'steel' | 'wood' | 'leather' | 'stamp', id = 0, finish = 0) {
+// Painted contact shading and longitudinal machining marks are stored once
+// per casting. Projection matches the Blender collection's local side view.
+function receiverTile(ak: boolean) {
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 512
+  const g = c.getContext('2d')!
+  const random = createSeededRandom(ak ? 512 : 423)
+  const pixels = g.createImageData(c.width, c.height)
+  for (let y = 0; y < c.height; y++) {
+    const band = 184 + random() * 28 + Math.sin(y * 0.123) * 3
+    for (let x = 0; x < c.width; x++) {
+      const i = (y * c.width + x) * 4
+      const scuff =
+        band +
+        random() * 36 +
+        Math.cos(x * 0.038 + y * 0.07) * 3 +
+        Math.sin(y * 1.1 + 0.3 * Math.sin(x * 0.023)) * 6
+      const oxide = ak ? 7 * Math.sin(x * 0.043 + y * 0.012) + 6 * Math.cos(y * 0.075) : 0
+      pixels.data[i] = scuff + oxide
+      pixels.data[i + 1] = scuff
+      pixels.data[i + 2] = scuff - oxide
+      pixels.data[i + 3] = 255
+    }
+  }
+  g.putImageData(pixels, 0, 0)
+  g.setTransform(4, 0, 0, -4, 768, 160)
+  for (let i = 0; i < 1100; i++) {
+    const z = random() * 224 - 178,
+      y = random() * 96 - 72
+    g.strokeStyle = random() < 0.53 ? '#0f0b094a' : '#f7fcff93'
+    g.lineWidth = 0.11 + random() * 0.31
+    g.beginPath()
+    g.moveTo(z, y)
+    g.lineTo(z + random() ** 3 * 37, y + (random() - 0.5) * (random() < 0.91 ? 0.62 : 7))
+    g.stroke()
+  }
+  const spots = ak
+    ? [
+        [-152, -4, 10],
+        [-147, -29, 10],
+        [-63, -31, 9],
+        [-33.5, -33, 8],
+        [20, -23, 15],
+        [-68, -17, 15],
+      ]
+    : [
+        [-153, 0.78, 10],
+        [-36, -29, 9],
+        [22, -20, 10],
+        [-9, -27, 17],
+        [-58, -25, 16],
+        [-21, 2, 16],
+      ]
+  for (const [z, y, r] of spots) {
+    const stain = g.createRadialGradient(z, y, r * 0.25, z, y, r)
+    stain.addColorStop(0, '#050609f9')
+    stain.addColorStop(0.31, '#0c0a08a4')
+    stain.addColorStop(0.58, '#231a123f')
+    stain.addColorStop(1, '#2b1d1200')
+    g.fillStyle = stain
+    g.fillRect(z - r, y - r, r * 2, r * 2)
+  }
+  // Recessed channels self-shadow regardless of the sun direction.
+  const seams = ak
+    ? [
+        [-140, -1, 105, 13],
+        [-137, -30, 53, 9],
+        [-161, 6, 190, 3],
+        [-157, -51, 92, 4],
+      ]
+    : [
+        [-140, 1, 112, 17],
+        [-166, -12, 201, 5],
+        [-150, -39, 71, 34],
+        [-10, 1, 45, 13],
+      ]
+  g.shadowColor = '#020304cf'
+  g.shadowBlur = 12
+  g.fillStyle = '#030408dd'
+  for (const [z, y, w, h] of seams) g.fillRect(z, y - h * 0.5, w, h)
+  return c
+}
+function drawTile(kind: Pattern, id = 0, finish = 0) {
+  if (kind === 'receiver') return receiverTile(id === 5)
   const c = document.createElement('canvas')
   const w = (c.width = 512),
     h = (c.height = kind === 'stamp' ? 96 : 512)
@@ -37,9 +124,22 @@ function drawTile(kind: 'steel' | 'wood' | 'leather' | 'stamp', id = 0, finish =
     for (let i = 0; i < w * h; i++) {
       const x = i % w,
         y = i >> 9
-      let v = 223 + rng() * 31
-      if (kind === 'wood')
-        v = 174 + Math.cos(y * 0.29 + 1.6 * Math.sin(x * 0.02) + 3 * Math.cos(y * 0.11)) * 30 + rng() * 50
+      let v = 229 + rng() * 20 + Math.sin(y * 2.73 + 0.12 * Math.cos(x / 23)) * 3.5
+      if (kind === 'roughness') {
+        const wipe =
+          Math.sin(x * 0.049 + 1.2 * Math.sin(y * 0.0245)) + Math.cos(y * 0.0368 + Math.sin(x * 0.01227))
+        v = 201 + wipe * 9 + rng() * 45 + 8 * Math.sin(y * 1.865) + 6 * Math.cos(x * 0.54 + y * 2.24)
+      }
+      if (kind === 'wood') {
+        const grain = y * 0.277 + 1.37 * Math.sin(x * 0.018) + 2.34 * Math.cos(y * 0.102)
+        const grainFine = 0.54 * Math.sin(y * 0.065 + x * 0.013) + 0.94 * Math.sin(y * 0.08 - x * 0.021)
+        v =
+          172 +
+          Math.cos(grain) * 23 +
+          Math.sin(grain * 3.9 + grainFine) * 13 +
+          Math.sin(y * 0.097) * 16 +
+          rng() * 47
+      }
       if (kind === 'leather') v = 190 + rng() * 45 + 17 * Math.cos(x * 0.88) * Math.sin(y * 0.88)
       a.data.fill(v, 4 * i, 4 * i + 3)
       a.data[i * 4 + 3] = 255
@@ -63,46 +163,54 @@ function drawTile(kind: 'steel' | 'wood' | 'leather' | 'stamp', id = 0, finish =
         g.fillRect(x, y, rng() * 84, rng() * 66)
       }
     } else if (finish === 3) {
-      g.strokeStyle = '#69482e9c'
-      g.lineWidth = 3
-      for (let i = 0; i <= 8; i++)
-        for (let j = 0; j <= 8; j++) {
+      // Shallow gilt tulip engraving. Leave broad fields of satin metal
+      // between curls so the small cylindrical fittings stay legible.
+      g.strokeStyle = '#7e583352'
+      g.lineWidth = 2.15
+      for (const y of [128, 384]) {
+        for (const x of [128, 384]) {
           g.save()
-          g.translate(i * 64, j * 64)
-          for (let k = 0; k < 2; k++) {
-            g.strokeRect(-23, -23, 46, 46)
-            g.rotate(Math.PI / 4)
+          g.translate(x, y)
+          for (const sign of [-1, 1]) {
+            g.save()
+            g.scale(sign, 1)
+            g.beginPath()
+            g.moveTo(0, 43)
+            g.bezierCurveTo(25, 39, 57, 24, 40, -57)
+            g.bezierCurveTo(33, -28, 7, -36, 0, 14)
+            g.moveTo(0, -62)
+            g.quadraticCurveTo(20, -36, 14, -20)
+            g.moveTo(0, 43)
+            g.bezierCurveTo(47, 62, 99, 19, 91, -25)
+            g.bezierCurveTo(76, -16, 60, -12, 58, 17)
+            g.moveTo(0, 52)
+            g.bezierCurveTo(34, 71, 114, 31, 128, 0)
+            g.stroke()
+            g.restore()
           }
           g.restore()
         }
+      }
     }
     if (kind === 'steel') {
-      // Oil, carbon and abrasion in the brushed finish.
-      for (let i = 0; i < 122; i++) {
-        const x = rng() * 512,
-          y = rng() * 512,
-          r = 4 + rng() * 54
-        const f = g.createRadialGradient(x, y, 0, x, y, r)
-        f.addColorStop(0, rng() < 0.6 ? '#30231638' : '#080f143b')
-        f.addColorStop(1, '#201d1700')
-        g.fillStyle = f
-        g.fillRect(x - r, y - r, r * 2, r * 2)
-      }
-      for (let i = 0; i < 2900; i++) {
+      // Streaks on a satin finish. Oil changes the roughness rather than
+      // leaving dark dots in the base colour.
+      g.globalAlpha = finish === 3 ? 0.21 : 0.32
+      for (let i = 0; i < 620; i++) {
         const x = rng() * 512,
           y = rng() * 512
         g.strokeStyle = rng() < 0.6 ? '#29282a92' : '#ffffffcc'
-        g.lineWidth = 0.3 + rng() * 1.6
+        g.lineWidth = 0.25 + rng() * 0.85
         g.beginPath()
         g.moveTo(x, y)
-        g.lineTo(x + rng() ** 4 * 65, y + (rng() - 0.5) * 29)
+        g.lineTo(x + rng() ** 3 * 53, y + (rng() - 0.5) * 10)
         g.stroke()
       }
-      for (let i = 0; i < 480; i++) {
+      for (let i = 0; i < 120; i++) {
         const x = rng() * 512,
           y = i % 2 ? rng() ** 3 * 34 : 512 - rng() ** 3 * 34
         g.fillStyle = rng() < 0.25 ? '#0b0f17ec' : '#f4f3e7ec'
-        g.fillRect(x, y, 0.7 + rng() ** 2 * 23, 0.7 + rng() * 4)
+        g.fillRect(x, y, 0.4 + rng() ** 2 * 17, 0.5 + rng() * 2)
       }
     }
   }
@@ -110,27 +218,37 @@ function drawTile(kind: 'steel' | 'wood' | 'leather' | 'stamp', id = 0, finish =
 }
 function materials(skin: number, id: number) {
   const steel = texture('steel'),
+    finishMap = texture('roughness'),
     leather = texture('leather')
   function metal(color: number, roughness = 0.42, metalness = 0.72, map = steel) {
-    return new T.MeshStandardMaterial({ color, roughness, metalness, map, bumpMap: map, bumpScale: 0.00023 })
+    return new T.MeshStandardMaterial({
+      color,
+      roughness: metalness > 0.2 ? roughness * 1.115 : roughness,
+      roughnessMap: metalness > 0.2 ? finishMap : null,
+      metalness,
+      map,
+      bumpMap: map,
+      bumpScale: map === leather ? 0.0002 : 0.000098,
+    })
   }
   const paint = skin
     ? skins[skin].color
     : id === 3
-      ? 0x9da3ae
+      ? 0x8e949d
       : id === 1
-        ? 0x8d959c
+        ? 0x565b61
         : id === 2
           ? 0x35393b
           : 0x646e78
   return {
+    brass: id === 1 ? metal(0xb09156, 0.437, 0.682) : null,
     paint: metal(
       paint,
-      skin === 3 ? 0.26 : 0.4,
+      skin === 3 ? 0.325 : id === 1 ? 0.49 : 0.425,
       skin === 3 ? 0.86 : 0.65,
       skin ? texture('steel', 0, skin) : steel
     ),
-    edge: metal(0x93999e, 0.34, 0.81),
+    edge: metal(0x7c8389, 0.395, 0.79),
     steel: metal(0x45484c),
     dark: metal(0x20242a, 0.57, 0.39),
     black: metal(0x090b0f, 0.85, 0.06),
@@ -147,12 +265,40 @@ function materials(skin: number, id: number) {
   }
 }
 
+// Project in model space once. A small screw and its surrounding plate then
+// pick up the same grain density, regardless of the size of the UV island.
+function projectSteel(g: T.BufferGeometry, receiver = false) {
+  const p = g.attributes.position
+  const uv = new T.BufferAttribute(new Float32Array(p.count * 2), 2)
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3()
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i)
+    b.fromBufferAttribute(p, i + 1).sub(a)
+    c.fromBufferAttribute(p, i + 2).sub(a)
+    b.cross(c)
+    const x = Math.abs(b.x),
+      y = Math.abs(b.y),
+      z = Math.abs(b.z)
+    for (let j = i; j < i + 3; j++) {
+      const u = x > y && x > z ? p.getZ(j) : p.getX(j)
+      const v = y > x && y > z ? p.getZ(j) : p.getY(j)
+      if (receiver && x > y && x > z) uv.setXY(j, (u + 192) / 256, (v + 88) / 128)
+      else uv.setXY(j, u / 47 + 0.38, v / 47 + 0.61)
+    }
+  }
+  g.setAttribute('uv', uv)
+}
+
 // Bake machining details into one geometry per surface on each moving part.
 export class Assembly {
   private batches = new Map<Mat, T.BufferGeometry[]>()
   put(m: Mat, geo: T.BufferGeometry, x: number, y: number, z: number) {
     const g = geo.index ? geo.toNonIndexed() : geo
     g.translate(x, y, z)
+    if (!g.hasAttribute('uv') || (m instanceof T.MeshStandardMaterial && m.roughnessMap))
+      projectSteel(g, m instanceof T.MeshStandardMaterial && m.map?.name === 'receiver')
     if (!this.batches.has(m)) this.batches.set(m, [])
     this.batches.get(m)!.push(g)
   }
@@ -191,6 +337,23 @@ export class Assembly {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 90, uv.getY(i) / 90)
     this.put(m, geo.translate(0, 0, -width / 2 + bevel).rotateY(pi / 2), x, 0, 0)
   }
+  // Paint wears along milled bevels. Evaluate the normals once at assembly
+  // time instead of sampling another mask for every fragment of the weapon.
+  polish(paint: T.MeshStandardMaterial) {
+    paint.vertexColors = true
+    for (const geo of this.batches.get(paint) ?? []) {
+      const n = geo.getAttribute('normal')
+      const p = geo.getAttribute('position')
+      const color = new Float32Array(n.count * 3)
+      for (let i = 0; i < n.count; i++) {
+        const principal = Math.max(Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i)))
+        const brush = 0.12 + 0.06 * Math.cos(p.getY(i) * 1.41 + p.getZ(i) * 0.26 + p.getX(i) * 0.7)
+        const polished = 1 + brush * Math.min(1, (1 - principal) * 4)
+        color.fill(polished, i * 3, i * 3 + 3)
+      }
+      geo.setAttribute('color', new T.BufferAttribute(color, 3))
+    }
+  }
   // Combine fabric colours or small coatings with similar responses.
   tintGroup(parts: T.MeshStandardMaterial[], surface: T.MeshStandardMaterial) {
     const pieces: T.BufferGeometry[] = []
@@ -221,19 +384,32 @@ export class Assembly {
   }
 }
 
-function ironSight(b: Assembly, m: ReturnType<typeof materials>, front: number, rear: number, top: number) {
-  b.box(m.dark, 0, top - 8, rear, 24, 4, 13, 1)
-  for (const s of [-1, 1]) {
-    b.box(m.steel, s * 7, top - 3.6, rear, 7, 7.2, 11, 1)
-    b.cyl(m.tritium, s * 6.6, top - 2.7, rear + 5.6, 1.34, 0.5)
+function ironSight(
+  b: Assembly,
+  m: ReturnType<typeof materials>,
+  front: number,
+  rear: number,
+  top: number,
+  id: number
+) {
+  const design = id === 5 ? 'Vane' : id === 2 ? 'Bracket' : 'Crown'
+  if (!ornament(b, m, design, 0, top, rear, id === 3 ? 1.19 : id === 1 ? 0.896 : 1)) {
+    b.box(m.dark, 0, top - 8, rear, 24, 4, 13, 1)
+    for (const s of [-1, 1]) {
+      b.box(m.steel, s * 7, top - 3.6, rear, 7, 7.2, 11, 1)
+      b.cyl(m.tritium, s * 6.6, top - 2.7, rear + 5.6, 1.34, 0.5)
+    }
   }
-  b.box(m.dark, 0, top - 4, front, 4, 8, 10, 1)
-  b.cyl(m.dot, 0, top - 2, front + 5.1, 1.7, 0.5)
+  if (!ornament(b, m, 'Post', 0, top, front)) {
+    b.box(m.dark, 0, top - 4, front, 4, 8, 10, 1)
+    b.cyl(m.dot, 0, top - 2, front + 5.1, 1.7, 0.5)
+  }
 }
 export function assemble(id: number, skin: number, held: boolean) {
   const body = new Assembly(),
     bolt = new Assembly(),
-    mag = new Assembly()
+    mag = new Assembly(),
+    strut = new Assembly()
   const root = new T.Group()
   root.name = weapons[id].name
   root.scale.setScalar(0.001)
@@ -334,6 +510,7 @@ export function assemble(id: number, skin: number, held: boolean) {
       ],
       2
     )
+    ornament(body, m, 'Collar', 0, 0, 0, eagle ? 1.035 : 1)
     if (id === 0) {
       // Flush weapon light with retaining ring, heat fins and grip switches.
       body.box(m.dark, 0, -29, -108, 31, 14, 68, 2.5)
@@ -372,22 +549,25 @@ export function assemble(id: number, skin: number, held: boolean) {
         bolt.box(m.black, 0, top + 1.6, z + 17 + i * 8, 10, 0.65, 3, 0.4)
       }
     bolt.box(m.steel, 0, top, (z + 32) / 2, width - 10, 2, 23 - z, 1)
-    bolt.box(m.dark, 0, top, -49, 21, 3.5, 36, 1.4)
-    bolt.box(m.edge, 0, top + 1, -49, 18, 2, 32, 0.8)
-    bolt.box(m.steel, 0, top + 2, -49, 16, 0.35, 29, 0.15)
-    for (let k = 0; k < 3; k++) bolt.box(m.black, 0, top + 2.25, -55 + k * 2.1, 9, 0.25, 0.55)
+    if (!ornament(bolt, m, 'Window', 0, top, -49)) {
+      bolt.box(m.dark, 0, top, -49, 21, 3.5, 36, 1.4)
+      bolt.box(m.edge, 0, top + 1, -49, 18, 2, 32, 0.8)
+      bolt.box(m.steel, 0, top + 2, -49, 16, 0.35, 29, 0.15)
+      for (let k = 0; k < 3; k++) bolt.box(m.black, 0, top + 2.25, -55 + k * 2.1, 9, 0.25, 0.55)
+    }
     for (const s of [-1, 1]) {
       bolt.box(m.edge, s * (width / 2 - 3), top - 1.4, -57, 0.8, 0.6, 128, 0.2)
       bolt.cyl(m.dark, s * (width / 2 + 0.1), 5, -24, 2.1, 1, 'x')
       bolt.cyl(m.edge, s * (width / 2 + 0.65), 5, -24, 0.95, 0.4, 'x')
-      bolt.box(m.black, s * 8, 2, 33.16, 2, 10, 0.5, 0.2)
       bolt.box(m.edge, s * 7.5, 10, 30, 7, 0.6, 1.5, 0.22)
       body.box(m.black, s * 16, -19, -21, 3, 7, 22, 1, -0.13)
       for (let j = 0; j < 5; j++) body.box(m.steel, s * 17.5, -19, -23 + j * 2, 1, 4, 1, 0.25)
     }
-    bolt.box(m.black, 0, 2, 30, width - 7, 18, 3, 1)
-    bolt.box(m.steel, 0, 3, 31.5, width - 10, 15, 3, 1)
-    for (let i = 0; i < 6; i++) bolt.box(m.dark, 0, -2 + i * 2, 33, 13, 1, 1)
+    if (!ornament(bolt, m, 'Cap', 0, 0, 0, (width - 7) / 24, eagle ? 1.13 : 1)) {
+      bolt.box(m.black, 0, 2, 30, width - 7, 18, 3, 1)
+      bolt.box(m.steel, 0, 3, 31.5, width - 10, 15, 3, 1)
+      for (let i = 0; i < 6; i++) bolt.box(m.dark, 0, -2 + i * 2, 33, 13, 1, 1)
+    }
     for (const s of [-1, 1]) {
       for (let j = 0; j < (id === 2 ? 1 : 2); j++)
         for (let i = 0; i < (j ? 6 : 9); i++) {
@@ -416,19 +596,21 @@ export function assemble(id: number, skin: number, held: boolean) {
       body.cyl(m.dot, s * 17.8, -18, 12, 1.3, 0.7, 'x')
     }
     if (id !== 2) {
-      body.panel(
-        m.dark,
-        9,
-        [
-          [24, -15],
-          [34, 4],
-          [43, 6],
-          [40, 0],
-          [33, -14],
-        ],
-        1
-      )
-      for (let i = 0; i < 4; i++) body.box(m.edge, 0, 4.9 + i * 0.38, 35 + i * 2, 9, 1.2, 1, 0.3)
+      if (!ornament(body, m, 'Spur', 0, 0, 0)) {
+        body.panel(
+          m.dark,
+          9,
+          [
+            [24, -15],
+            [34, 4],
+            [43, 6],
+            [40, 0],
+            [33, -14],
+          ],
+          1
+        )
+        for (let i = 0; i < 4; i++) body.box(m.edge, 0, 4.9 + i * 0.38, 35 + i * 2, 9, 1.2, 1, 0.3)
+      }
     }
     if (eagle) {
       body.panel(
@@ -449,7 +631,7 @@ export function assemble(id: number, skin: number, held: boolean) {
       }
       for (let i = 0; i < 11; i++) bolt.box(m.steel, 0, top + 1.5, z + 25 + i * 10, 20, 4, 6, 0.7)
     }
-    ironSight(bolt, m, z + 9, 18, sight)
+    ironSight(bolt, m, z + 9, 18, sight, id)
   } else if (rev) {
     // The cylinder is built about its own axis, offset below the bore.
     body.panel(
@@ -482,6 +664,7 @@ export function assemble(id: number, skin: number, held: boolean) {
       2
     )
     body.box(m.steel, 0, 0, 20, 14, 26, 7, 2)
+    ornament(body, m, 'Heel', 0, 0, 0)
     for (const s of [-1, 1]) {
       body.cyl(m.steel, 16 * s, -8, -3, 5, 4, 'x')
       body.box(m.steel, s * 18, -7, -2, 4, 9, 15, 2, -0.33)
@@ -493,98 +676,256 @@ export function assemble(id: number, skin: number, held: boolean) {
     body.cyl(m.black, 0, 0, z, 7, 2)
     body.box(m.paint, 0, 14, (z - 76) / 2, 16, 6, -z - 76, 1.4)
     for (let i = 0; i < 10; i++) body.box(m.dark, 0, 14, z + 19 + i * 13, 16.5, 4, 9)
-    body.panel(
-      m.steel,
-      9,
-      [
-        [12, -1],
-        [23, 19],
-        [40, 17],
-        [32, 12],
-        [23, -10],
-      ],
-      2
-    )
+    if (!ornament(body, m, 'Spur', 0, 11.75, -7, 1.1, 1.12)) {
+      body.panel(
+        m.steel,
+        9,
+        [
+          [12, -1],
+          [23, 19],
+          [40, 17],
+          [32, 12],
+          [23, -10],
+        ],
+        2
+      )
+    }
     for (let i = 0; i < 6; i++) {
       const a = (i * pi) / 3
-      bolt.cyl(m.dark, Math.sin(a) * 12, Math.cos(a) * 12, 0, 5, 48)
+      const x = Math.sin(a) * 12,
+        y = Math.cos(a) * 12
+      bolt.cyl(m.dark, x, y, 0, 5.4, 47.2)
+      for (const s of [-1, 1]) {
+        bolt.put(m.edge, new T.TorusGeometry(5.06, 0.378, 6, 28), x, y, s * 23.697)
+        bolt.cyl(m.black, x, y, s * 23.883, 4.673, 0.483)
+      }
+      bolt.cyl(m.brass!, x, y, 24.194, 4.172, 0.472)
+      bolt.put(m.steel, new T.TorusGeometry(1.843, 0.184, 5, 20), x, y, 24.392)
+      bolt.cyl(m.edge, x, y, 24.479, 1.459, 0.299)
+      bolt.cyl(m.dark, x, y, 24.663, 0.511, 0.134)
       bolt.cyl(m.steel, Math.sin(a) * 20, Math.cos(a) * 20, -4, 3.6, 30)
     }
+    // Keep the drum visually tethered to its frame throughout the reload.
+    // The bright central boss and its hub spin with the outer chambers.
+    for (const s of [-1, 1]) {
+      bolt.cyl(m.steel, 0, 0, s * 25.4, 4.34, 5.41)
+      bolt.cyl(m.edge, 0, 0, s * 28.19, 3.477, 0.696, 'z', 8)
+      bolt.cyl(m.black, 0, 0, s * 28.51, 1.832, 0.883, 'z', 6)
+    }
+    strut.box(m.steel, -20.5, -12, -67, 41.4, 7.77, 7.33, 2.121)
+    strut.box(m.paint, -20.5, -12, -64, 36.29, 4.807, 2.53, 0.84)
+    strut.cyl(m.steel, -40.87, -12, -67, 5.64, 7.06)
+    strut.cyl(m.edge, -40.87, -12, -71, 4.097, 1.52)
     bolt.cyl(m.paint, 0, 0, 0, 21, 46, 'z', 44)
     for (const s of [-1, 1]) bolt.cyl(m.steel, 0, 0, s * 21, 22, 2)
-    ironSight(body, m, z + 12, 5, sight)
+    ironSight(body, m, z + 12, 5, sight, id)
   } else {
-    body.panel(
-      m.paint,
-      42,
-      [
-        [37, 10],
-        [-164, 10],
-        [-156, -47],
-        [-138, -58],
-        [-71, -58],
-        [-64, -44],
-        [-3, -45],
-        [19, -56],
-        [32, -45],
-      ],
-      2.5
-    )
-    body.cyl(m.steel, 0, 0, -72, 20, 225, 'z', ak ? 16 : 32)
+    // Distinct Blender shells share the paint chosen in the shop. Only the
+    // uncoated side panels receive the full directional wear texture.
+    const coat = skin ? m.paint : m.paint.clone()
+    if (!skin) {
+      coat.map = coat.bumpMap = texture('receiver', id)
+      coat.color.set(ak ? 0x565457 : 0x5c6976)
+      coat.roughness = ak ? 0.565 : 0.493
+      coat.bumpScale = 0.000079
+    }
+    const casing = { ...m, paint: coat }
+    if (!ornament(body, casing, ak ? 'Ferry' : 'Bastion', 0, 0, 0)) {
+      body.box(coat, 0, -16, -62, 40, 55, 200, 6)
+      body.box(m.steel, 0, -37, -117, 45, ak ? 32 : 51, 82, 4)
+    }
+    if (!ornament(bolt, m, ak ? 'FerrySlide' : 'BastionSlide', 0, 0, 0))
+      for (const s of [-1, 1]) bolt.box(m.edge, s * 22, 0, -98, 2, 11, 59, 0.8)
+    body.cyl(m.steel, 0, 0, -72, ak ? 17.8 : 19.4, 225, 'z', 32)
+    for (const s of [-1, 1]) {
+      body.put(
+        m.marking,
+        new T.PlaneGeometry(ak ? 35 : 41, ak ? 7 : 9).rotateY(s * pi * 0.5),
+        (ak ? 20.85 : 23.97) * s,
+        ak ? -42.8 : -38.1,
+        ak ? -111 : -105
+      )
+    }
     // Camera-facing receiver, rear sight windage drum and sling swivel.
-    body.box(m.dark, 0, 13, 43, 63, 9, 16, 2)
-    body.box(m.steel, 0, 15, 49, 33, 5, 8, 2)
+    if (!ornament(body, m, 'Bridge', 0, 13, 43)) {
+      body.box(m.dark, 0, 13, 43, 63, 9, 16, 2)
+      body.box(m.steel, 0, 15, 49, 33, 5, 8, 2)
+    }
     body.box(m.black, 0, -14, 42, 42, 52, 6, 2)
     body.cyl(m.dark, 0, -12, 49, 22, 11)
     for (let i = 0; i < 18; i++) {
       const a = (i * Math.PI) / 9
       body.box(m.steel, Math.cos(a) * 22, Math.sin(a) * 22 - 12, 49, 3, 4, 9, 0.6, 0, 0, a)
     }
-    for (const side of [-1, 1]) {
-      body.cyl(m.dark, side * 16, 38, 4, 9, 9, 'x')
-      body.cyl(m.steel, side * 21, 38, 4, 6, 2, 'x')
-      body.box(m.black, side * 22, 38, 4, 0.8, 2, 9, 0, 0.6)
-      body.cyl(m.black, side * 25, 13, 51, 3, 0.8)
-    }
-    body.cyl(m.steel, 0, 38, 17, 7, 6)
-    body.cyl(m.dark, 0, 38, 20, 5, 2, 'z', 6)
-    body.box(m.black, 0, 38, 21, 2, 8, 1)
-    if (held) {
-      if (ak)
-        body.panel(
-          stock,
-          43,
-          [
-            [48, 1],
-            [173, -20],
-            [173, -83],
-            [57, -35],
-          ],
-          3
-        )
-      else {
-        body.cyl(m.steel, 0, -12, 112, 18, 129)
-        for (let i = 0; i < 4; i++) body.cyl(m.dark, 0, -12, 58 + i * 9, 19, 5)
-        body.box(m.dark, 0, -14, 145, 44, 39, 72, 7)
+    if (!ornament(body, m, ak ? 'Vernier' : 'Dial', 0, 38, 5)) {
+      for (const side of [-1, 1]) {
+        body.cyl(m.dark, side * 16, 38, 4, 9, 9, 'x')
+        body.cyl(m.steel, side * 21, 38, 4, 6, 2, 'x')
+        body.box(m.black, side * 22, 38, 4, 0.8, 2, 9, 0, 0.6)
+        body.cyl(m.black, side * 25, 13, 51, 3, 0.8)
       }
+      body.cyl(m.steel, 0, 38, 17, 7, 6)
+      body.cyl(m.dark, 0, 38, 20, 5, 2, 'z', 6)
+      body.box(m.black, 0, 38, 21, 2, 8, 1)
+    }
+    if (ak) {
+      // Round the comb and pull in the neck. Place the UV seam underneath
+      // and follow the timber along its length even as the section flares.
+      const cap = new T.PlaneGeometry(1, 1, 32, 32)
+      const { position, uv } = cap.attributes
+      for (let i = 0; i < position.count; i++) {
+        const a = (uv.getX(i) * 2 - 1) * pi,
+          t = 1 - uv.getY(i)
+        const z = 45 + t * (held ? 228 : 275)
+        const neck = Math.exp(-(((z - 95) / 38) ** 2))
+        const width = 18.6 - 4.76 * neck + 3 * t
+        const depth = 19.7 + (held ? 21 : 30) * t - 4 * neck
+        const top = 1.5 - 0.157 * (z - 48) + 3.6 * Math.sin(t * t * pi) + (held ? 0 : 20 * t * t * t)
+        const sn = Math.sin(a),
+          cs = Math.cos(a)
+        const x = width * Math.sign(sn) * Math.abs(sn) ** 0.814
+        const y = top - depth * (1 - Math.sign(cs) * Math.abs(cs) ** 0.814)
+        position.setXYZ(i, x, y, z)
+        uv.setXY(i, 0.037 + t * 0.932, uv.getX(i))
+      }
+      cap.computeVertexNormals()
+      body.put(stock, cap, 0, 0, 0)
+      // Recessed strap, collar and turned fastener.
+      body.box(m.dark, 0, -15.47, 52, 38.8, 38.8, 8.51, 4)
+      body.box(m.steel, 0, -15.47, 54.5, 39.4, 39.4, 1.8, 0.71)
+      const tilt = 0.155
+      body.box(m.dark, 0, -3, 80, 13.43, 2.61, 54.8, 1.2, tilt)
+      body.box(m.steel, 0, -2.54, 79, 11.62, 2.47, 54.8, 1.19, tilt)
+      body.put(m.black, new T.CylinderGeometry(4.3, 4.3, 1.78, 28).rotateX(tilt), 0, -3.12, 92)
+      body.put(m.edge, new T.CylinderGeometry(3.64, 3.64, 1.38, 28).rotateX(tilt), 0, -2.59, 92)
+      body.put(m.black, new T.BoxGeometry(0.89, 0.53, 6.54).rotateY(0.72).rotateX(tilt), 0, -1.93, 92)
+    } else if (held) {
+      body.cyl(m.steel, 0, -12, 112, 18, 129)
+      for (let i = 0; i < 4; i++) body.cyl(m.dark, 0, -12, 58 + i * 9, 19, 5)
+      // Close-up cheek pad. The central insert hides the seam on the
+      // inner tube and the fine ribs pick up grazing light in focus mode.
+      body.box(m.dark, 0, -14, 159, 45, 40, 102, 7)
+      body.box(m.steel, 0, -13, 110, 46.3, 41, 6.41, 3.1)
+      body.box(m.black, 0, 5.73, 157, 32.1, 3.94, 96, 1.93)
+      body.box(m.rubber, 0, 7.44, 158, 30.95, 3.67, 93, 1.79)
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 11; i++)
+          body.box(m.dark, 7.43 * side, 9.27, 135 + i * 5.93, 13.51, 1.14, 2.29, 0.493, 0, 0.213 * side)
+        body.box(m.steel, 16.47 * side, 5.62, 151, 1.58, 1.94, 83, 0.7)
+      }
+      body.box(m.dark, 0, 9.298, 121, 17, 1.51, 10, 0.73)
+      body.cyl(m.black, 0, 10.01, 121, 4.1, 0.61, 'y')
+      body.cyl(m.steel, 0, 10.337, 121, 3.37, 0.872, 'y')
+      body.cyl(m.black, 0, 10.848, 121, 1.98, 0.303, 'y', 6)
     }
     body.cyl(m.dark, 0, 0, (z - 151) / 2, 10, -z - 151)
-    body.cyl(m.steel, 0, 0, z + 27, 14, 54)
-    body.cyl(m.black, 0, 0, z, 7, 2)
-    for (let i = 0; i < 5; i++) body.cyl(m.dark, 0, 0, z + 5 + i * 8, 14.2, 4)
-    for (const s of [-1, 1]) {
-      body.box(m.dark, s * 21, -7, -73, 4, 19, 80, 2)
-      bolt.box(m.edge, s * 23, -7, -75, 2, 14, 62, 1.5)
-      body.put(m.marking, new T.PlaneGeometry(52, 12).rotateY((s * pi) / 2), 21.5 * s, -32, -109)
-      for (const j of [15, -19, -53, -145]) body.cyl(m.steel, s * 21, -23, j, 4.2, 3, 'x')
+    // Different silhouettes at the far end are visible when the shop
+    // model rotates. Stepped rings catch the same key light as the receiver.
+    body.cyl(m.steel, 0, 0, z + 26, ak ? 13.8 : 14.7, 51)
+    body.cyl(m.black, 0, 0, z + 0.46, 9, 1.5)
+    body.cyl(m.dark, 0, 0, z + 2.13, ak ? 14.5 : 15.21, 4.11)
+    body.cyl(m.black, 0, 0, z, 8, 0.41)
+    body.cyl(m.edge, 0, 0, z + 46, 14.97, 2)
+    if (ak) {
+      for (const z0 of [7, 33, 41]) body.cyl(m.dark, 0, 0, z + z0, 14.88, 4.29)
+      for (const s of [-1, 1]) {
+        body.box(m.dark, 13.54 * s, 0, z + 19, 2.78, 15.4, 16, 1.22)
+        body.box(m.black, 14.96 * s, 0, z + 19, 1, 11.61, 13, 0.39)
+      }
+    } else {
+      for (let j = 0; j < 8; j++) {
+        const a = (j * pi) / 4
+        body.box(m.black, -14.37 * Math.sin(a), 14.37 * Math.cos(a), z + 17, 5.8, 1.64, 25, 0.74, 0, 0, a)
+      }
+      for (const z0 of [32, 37, 42]) body.cyl(m.dark, 0, 0, z + z0, 15.48, 2.33)
     }
-    bolt.cyl(m.steel, 29, -7, -62, 5, 20, 'x')
-    body.box(m.dark, 0, 19, -60, 24, 7, 208, 1)
-    for (let i = 0; i < 20; i++) body.box(m.steel, 0, 23, 35 - i * 10, 29, 6, 6, 0.6)
+    if (ak) {
+      body.cyl(m.paint, 0, 8.4, -57.93, 18.91, 210.12)
+      for (let i = 0; i < 4; i++) {
+        const z = -34 - i * 33
+        body.cyl(m.dark, 0, 8.4, z, 19.073, 8.637)
+        body.cyl(m.steel, 0, 8.4, z, 19.73, 5.498)
+      }
+      body.box(m.steel, 0, 25, -10, 23, 7, 67, 2.12)
+      for (const s of [-1, 1]) body.box(m.steel, 14 * s, 22, -14, 4, 9, 54, 1.73)
+      body.cyl(m.steel, 0, 8.4, -157.92, 19.594, 7.03)
+    } else {
+      body.box(m.dark, 0, 19, -60, 24, 7, 208, 1)
+      for (let i = 0; i < 20; i++) {
+        body.box(m.steel, 0, 23, 35 - i * 10, 29, 6, 6, 0.6)
+        if (i % 4 === 0) {
+          body.cyl(m.dark, 0, 26.02, 35 - i * 10, 2.48, 0.204, 'y', 14)
+          body.cyl(m.edge, 0, 26.14, 35 - i * 10, 1.642, 0.144, 'y', 8)
+          body.cyl(m.black, 0, 26.211, 35 - i * 10, 0.903, 0.229, 'y', 6)
+        }
+      }
+    }
     if (ak) {
       body.cyl(m.steel, 0, 28, -304, 10, 298)
-      body.box(stock, 0, 0, -259, 51, 54, 172, 9)
-      body.box(stock, 0, 27, -260, 42, 30, 156, 7)
+      body.cyl(m.dark, 0, 28, -174, 14.85, 11.2)
+      body.cyl(m.edge, 0, 28, -169.72, 10.83, 4.311)
+      // Carved timber, scalloped fingers and two darkened friction ridges.
+      for (const upper of [false, true]) {
+        const points = []
+        for (let j = 0; j <= 28; j++) {
+          const u = j / 28
+          const radius =
+            (upper ? 19.9 : 27.1) *
+            (1 - (upper ? 0.16 : 0.116) * Math.sin(u * pi) ** 2 - 0.081 * Math.exp(-((u - 0.79) ** 2) * 130))
+          points.push(new T.Vector2(radius, (u - 0.5) * (upper ? 156 : 172)))
+        }
+        // Close both cut ends. Lathe UVs run around the ring by default,
+        // whereas the stock fibres run down the length of the timber.
+        points.unshift(new T.Vector2(0, points[0].y))
+        points.push(new T.Vector2(0, points.at(-1)!.y))
+        const geometry = new T.LatheGeometry(points, 32)
+        const uv = geometry.attributes.uv
+        for (let i = 0; i < uv.count; i++) {
+          const u = uv.getX(i),
+            v = uv.getY(i)
+          uv.setXY(i, v * 0.94 + 0.02, (upper ? 0.16 : 0.61) + u * 0.435)
+        }
+        geometry.scale(1, 1, upper ? 0.833 : 1.028).rotateX(-pi / 2)
+        body.put(stock, geometry, 0, upper ? 26.68 : 0, -259)
+      }
+      for (const s of [-1, 1]) {
+        body.panel(
+          m.dark,
+          2,
+          [
+            [-182, 11],
+            [-198, 14],
+            [-312, 14],
+            [-331, 10],
+            [-313, 5],
+            [-209, 5],
+          ],
+          0.92,
+          21.94 * s
+        )
+        body.panel(
+          stock,
+          1.74,
+          [
+            [-189, 11],
+            [-203, 12],
+            [-311, 12],
+            [-325, 10],
+            [-311, 7],
+            [-211, 7],
+          ],
+          0.731,
+          22.32 * s
+        )
+        body.cyl(m.dark, s * 25, 2, -192, 4.79, 2.21, 'x')
+        body.cyl(m.edge, s * 26.22, 2, -192, 2.772, 0.841, 'x')
+        body.cyl(m.black, s * 26.672, 2, -192, 1.495, 0.668, 'x', 6)
+      }
+      for (const z of [-338.6, -179.4]) {
+        body.cyl(m.steel, 0, 0, z, 27.95, 10.11)
+        body.cyl(m.dark, 0, 26.8, z, 20.29, 10.08)
+        for (const s of [-1, 1]) body.cyl(m.edge, 21.267 * s, 25.4, z, 2.687, 3.011, 'x', 11)
+      }
       body.box(m.steel, 0, 4, -175, 53, 59, 12, 3)
       body.box(m.steel, 0, 4, -343, 53, 59, 12, 3)
       body.panel(
@@ -600,128 +941,228 @@ export function assemble(id: number, skin: number, held: boolean) {
       )
     } else {
       body.cyl(m.dark, 0, 0, -295, 31, 244, 'z', 16)
-      for (const j of [0, 1, 2, 3]) {
-        const a = (j * pi) / 2,
-          s = Math.sin(a),
-          c = Math.cos(a)
-        for (let i = 0; i < 23; i++) body.box(m.steel, -s * 32, c * 32, -184 - i * 10, 25, 6, 6, 0.7, 0, 0, a)
+      for (const s of [-1, 1]) {
+        // Transverse ribs, interrupted by shadowed insets down the flanks.
+        for (let i = 0; i < 23; i++) body.box(m.steel, 0, s * 32, -184 - i * 10, 25, 6, 6, 0.7)
+        body.box(m.steel, s * 29, 0, -294, 7, 29, 223, 2.74)
+        for (let i = 0; i < 7; i++) {
+          const z0 = -203 - i * 30
+          body.box(m.dark, s * 32.12, 0, z0, 2.17, 15.42, 25, 0.98, 0.13)
+          body.box(m.black, s * 33.26, 0, z0, 1.18, 11.294, 20.24, 0.53, 0.13)
+          body.box(m.edge, s * 33.43, 5.93, z0, 1.23, 1.32, 17, 0.53, 0.13)
+        }
+        for (const z0 of [-186, -261, -352, -401]) {
+          body.cyl(m.dark, s * 32.84, 10.22, z0, 3.68, 2.34, 'x', 15)
+          body.cyl(m.edge, s * 34.27, 10.22, z0, 2.68, 1.11, 'x', 12)
+          body.cyl(m.black, s * 34.892, 10.22, z0, 1.53, 0.55, 'x', 6)
+        }
       }
-      for (const end of [-414, -173]) body.cyl(m.paint, 0, 0, end, 35, 12)
+      for (const end of [-414, -173]) {
+        body.cyl(m.paint, 0, 0, end, 35, 12, 'z', 16)
+        body.cyl(m.dark, 0, 0, end + (end === -414 ? -6 : 6), 33.28, 4.14, 'z', 16)
+      }
     }
     const front = ak ? -475 : -437
-    body.panel(
-      m.steel,
-      17,
-      [
-        [front + 40, 1],
-        [front + 9, 50],
-        [front - 9, 50],
-        [front - 12, 1],
-        [front + 4, 1],
-        [front + 4, 30],
-        [front + 27, 1],
-      ],
-      1
-    )
+    if (ak) {
+      body.panel(
+        m.steel,
+        19,
+        [
+          [front - 11, 0],
+          [front - 7, 45],
+          [front + 7, 45],
+          [front + 17, 0],
+        ],
+        1.7
+      )
+      for (const side of [-1, 1]) {
+        body.box(m.dark, side * 9.2, 31, front + 1, 4, 36, 8, 1.63)
+        body.cyl(m.steel, side * 11.2, 20, front + 1, 4.1, 3, 'x')
+      }
+    } else
+      body.panel(
+        m.steel,
+        17,
+        [
+          [front + 40, 1],
+          [front + 9, 50],
+          [front - 9, 50],
+          [front - 12, 1],
+          [front + 4, 1],
+          [front + 4, 30],
+          [front + 27, 1],
+        ],
+        1
+      )
     body.cyl(m.dark, 0, 0, front, 16, 29)
     body.box(m.dark, 0, 53, front, 28, 6, 17, 1)
     for (const s of [-1, 1]) body.box(m.steel, s * 13, 60, front, 4, 16, 14, 1, 0, 0, -0.15 * s)
-    body.box(m.dark, 0, 34, 3, 28, 24, 27, 2)
+    body.box(m.dark, 0, 34, 0, 28, 24, 21, 2)
     body.box(m.paint, 0, 48, 3, 34, 13, 19, 2)
-    ironSight(body, m, front, 3, sight)
-    // Separate curved and straight box magazines.
-    mag.panel(
-      m.dark,
-      32,
-      ak
-        ? [
-            [-148, -45],
-            [-77, -45],
-            [-83, -136],
-            [-122, -210],
-            [-190, -187],
-            [-153, -121],
-          ]
-        : [
-            [-148, -45],
-            [-79, -45],
-            [-81, -135],
-            [-95, -188],
-            [-160, -176],
-            [-149, -126],
-          ],
-      2
-    )
-    for (const s of [-1, 1])
-      for (let i = 0; i < 4; i++) {
-        mag.box(m.steel, 16 * s, -94, -92 - i * 14, 3, 75, 6, 1, 0.061)
-        mag.box(
-          m.steel,
-          16 * s,
-          ak ? -162 : -153,
-          -(ak ? 112 : 101) - i * 14,
-          3,
-          ak ? 67 : 44,
-          6,
-          1,
-          ak ? 0.48 : 0.21
-        )
-      }
-    if (!held) {
-      if (!ak) body.cyl(m.steel, 0, -12, 136, 19, 174)
-      body.panel(
-        stock,
-        47,
-        ak
-          ? [
-              [33, 4],
-              [317, -23],
-              [320, -125],
-              [110, -42],
-              [36, -36],
-            ]
-          : [
-              [110, 11],
-              [312, 11],
-              [312, -111],
-              [271, -101],
-              [152, -31],
-              [109, -26],
-            ],
-        4
-      )
-      body.box(m.rubber, 0, ak ? -73 : -50, 321, 47, ak ? 110 : 130, 19, 5)
-      if (!ak) {
-        body.box(m.paint, 0, -7, 214, 52, 41, 188, 6)
-        body.panel(
-          m.steel,
-          23,
-          [
-            [133, -25],
-            [224, -28],
-            [214, -53],
-            [155, -46],
-          ],
-          2
-        )
-        for (const s of [-1, 1]) {
-          for (let i = 0; i < 4; i++) body.box(m.dark, 25 * s, -5, 139 + i * 14, 4, 29, 6, 1, 0.21)
-          body.box(m.dark, 24 * s, -59, 282, 3, 15, 23, 2)
-          body.box(m.steel, 26 * s, -59, 282, 3, 5, 28, 0.7)
-          body.cyl(m.dark, s * 26, -6, 283, 7, 3, 'x')
+    ironSight(body, m, front, 3, sight, id)
+    // Carry the stamped channels around a continuous bend on the AK.
+    // Each raised strip follows the same arc as the silhouette.
+    if (ak) {
+      const edge = (u: number, start: number, end: number) =>
+        Array.from({ length: 11 }, (_, i) => {
+          const t = start + (end - start) * i * 0.1
+          return [-77 - 71 * u - (44 - 2 * u) * t * t, -45 - (165 - 23 * u) * t]
+        })
+      const band = (l: number, r: number, a = 0, b = 1) => [...edge(l, a, b), ...edge(r, b, a)]
+      mag.panel(m.dark, 32, band(0, 1), 1.64)
+      for (const s of [-1, 1]) {
+        for (const t of [0.08, 0.29, 0.51, 0.73, 0.91]) {
+          mag.panel(m.steel, 3.12, band(t - 0.024, t + 0.024, 0.093, 0.954), 0.82, s * 16.1)
+        }
+        for (const t of [0.16, 0.22]) {
+          mag.panel(m.steel, 3.95, band(0.03, 0.97, t, t + 0.012), 0.61, s * 16.29)
         }
       }
+      mag.box(m.dark, 0, -199, -156, 35, 8.28, 78, 2.65, 0.317)
+      mag.box(m.steel, 0, -202.52, -157.2, 35.89, 2.25, 78, 1, 0.317)
+    } else {
+      mag.panel(
+        m.dark,
+        32,
+        [
+          [-148, -45],
+          [-79, -45],
+          [-81, -135],
+          [-95, -188],
+          [-160, -176],
+          [-149, -126],
+        ],
+        2
+      )
+      for (const s of [-1, 1]) {
+        for (const y of [-81, -109, -138]) {
+          mag.box(m.steel, 15.9 * s, y, -116 + (y + 81) * 0.08, 3.6, 3.14, 68, 1.17, 0.11)
+        }
+        for (const z0 of [-89, -106, -129, -145]) {
+          mag.box(m.steel, 16 * s, -106, z0, 3.35, 73, 4.27, 1.42, 0.044)
+          mag.box(m.steel, 16 * s, -156, z0 - 7.47, 3.35, 39, 4.27, 1.42, 0.237)
+        }
+        mag.box(m.rubber, 16.3 * s, -154, -123, 3.27, 20, 26, 1.61, 0.232)
+        for (let i = 0; i < 3; i++)
+          mag.box(m.dark, 18.1 * s, -148 - i * 5, -121 - i, 1.76, 2.2, 21, 0.8, 0.15)
+      }
+      mag.box(m.rubber, 0, -181, -127, 37, 12, 74, 3.866, 0.17)
+      mag.box(m.steel, 0, -176, -126, 35.52, 2.36, 73, 0.98, 0.17)
+    }
+    mag.box(m.black, 0, -43.81, -113, 30.52, 4.116, 67, 1.92)
+    for (const s of [-1, 1]) {
+      mag.box(m.steel, 12.2 * s, -43.16, -113, 5.88, 7.15, 64, 1.944)
+      mag.box(m.dark, 16.12 * s, -53, -112, 2.5, 3.45, 64, 1.161)
+    }
+    if (!held) {
+      if (!ak) {
+        // A cheek rest with an open triangular space and sloping lower rib.
+        body.cyl(m.steel, 0, -12, 136, 19, 174)
+        for (let i = 0; i < 4; i++) body.cyl(m.dark, 0, -12, 58 + i * 9, 19.6, 5)
+        body.panel(
+          m.dark,
+          46,
+          [
+            [111, 9],
+            [298, 10],
+            [314, 4],
+            [314, -34],
+            [156, -35],
+            [110, -24],
+          ],
+          3.21
+        )
+        body.panel(
+          m.dark,
+          41,
+          [
+            [273, -29],
+            [313, -27],
+            [313, -105],
+            [275, -99],
+            [259, -83],
+          ],
+          3.14
+        )
+        body.panel(
+          m.dark,
+          22,
+          [
+            [133, -30],
+            [175, -29],
+            [283, -85],
+            [284, -104],
+            [256, -94],
+            [173, -54],
+          ],
+          2.72
+        )
+        body.box(m.rubber, 0, 10, 212, 44, 12, 147, 4.91)
+        for (const s of [-1, 1]) {
+          body.panel(
+            m.paint,
+            6,
+            [
+              [119, 6],
+              [286, 6],
+              [305, -9],
+              [299, -22],
+              [155, -24],
+              [119, -17],
+            ],
+            2.144,
+            s * 22.78
+          )
+          body.panel(
+            m.dark,
+            3.73,
+            [
+              [191, 1],
+              [270, 1],
+              [286, -9],
+              [278, -16],
+              [196, -16],
+            ],
+            1.08,
+            s * 25.66
+          )
+          body.box(m.steel, s * 27, -7, 235, 2.42, 6.76, 77, 1.02)
+          for (let i = 0; i < 5; i++)
+            body.box(m.dark, 25.92 * s, -8, 133 + i * 9, 3.92, 17.56, 5.45, 1.52, 0.215)
+          body.cyl(m.dark, s * 26, -10, 295, 6.32, 4, 'x')
+          body.cyl(m.edge, s * 28.04, -10, 295, 4, 1.245, 'x')
+          body.cyl(m.black, s * 28.83, -10, 295, 2.54, 0.65, 'x', 6)
+          body.box(m.steel, s * 20.49, -57, 284, 3, 18, 34, 1.36)
+          body.box(m.black, s * 22.07, -57, 284, 1.82, 11, 24, 0.836)
+          body.box(m.steel, s * 11, -67.54, 224, 3.2, 4.21, 73, 1.39, 0.479)
+        }
+      } else {
+        body.box(m.dark, 0, -71, 314, 44, 101, 7, 3.48)
+        for (const s of [-1, 1]) {
+          body.cyl(m.dark, 20.3 * s, -64, 287, 9.5, 3.94, 'x')
+          body.cyl(m.steel, 22.57 * s, -64, 287, 7.88, 1.91, 'x')
+          body.cyl(m.black, 23.52 * s, -64, 287, 4.16, 0.85, 'x', 8)
+          body.put(m.steel, new T.TorusGeometry(9.1, 1.35, 6, 24).rotateY(pi * 0.5), 24.39 * s, -72, 287)
+        }
+      }
+      body.box(m.rubber, 0, ak ? -73 : -50, 321, 47, ak ? 110 : 130, 19, 5)
+      for (let j = 0; j < 7; j++) body.box(m.dark, 0, (ak ? -36 : -4) - j * 14, 330.71, 38, 5.29, 3.74, 1.71)
     }
   }
   const fittings = m.steel.clone()
   fittings.color.set(0xffffff)
   fittings.vertexColors = true
-  for (const piece of [body, bolt, mag]) piece.tintGroup([m.steel, m.edge], fittings)
+  for (const piece of [body, bolt, mag, strut]) {
+    piece.polish(m.paint)
+    piece.tintGroup([m.steel, m.edge], fittings)
+  }
   body.bake(root, 'frame')
   const action = bolt.bake(root, rev ? 'cylinder' : 'slide')
   if (rev) action.position.set(0, -12, -40)
+  const yoke = rev ? strut.bake(root, 'carrier') : null
+  if (yoke) yoke.visible = false
   const magazine = mag.bake(root, 'magazine')
-  return { root, action, magazine, z, sight }
+  return { root, action, magazine, z, sight, yoke }
 }
 export function gunModel(id: number, skin: number) {
   const { root } = assemble(id, skin, false)

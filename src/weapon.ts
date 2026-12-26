@@ -112,6 +112,7 @@ export class ViewModel {
   private lastShot = 0
   private elapsed = 1
   private equip = 1
+  private palm = new T.Vector3()
   private roll = 0
   private recoil = 0
   private lastYaw = 0
@@ -184,7 +185,7 @@ export class ViewModel {
       0.075 * ease(shot, 0.105, 0.18) * (1 - ease(shot, 0.18, 0.28))
     const impulse = kick * (1 - aim * 0.48) * (reduced ? 0.15 : 1)
     const load = run.reload > 0 ? 1 - run.reload / run.gun.reload : 0
-    const reload = ease(load, 0, 0.2) * (1 - ease(load, 0.76, 1)),
+    const reload = rifle ? 0 : ease(load, 0, 0.2) * (1 - ease(load, 0.76, 1)),
       raise = 1 - ease(this.equip, 0, 1)
     const transfer = ease(load, 0.15, 0.38) * (1 - ease(load, 0.49, 0.66))
     const rack = ease(load, 0.68, 0.77) * (1 - ease(load, 0.77, 0.85))
@@ -231,18 +232,60 @@ export class ViewModel {
     if (rev) {
       const swing = ease(load, 0.14, 0.29) * (1 - ease(load, 0.69, 0.84))
       action.position.x = -41 * swing
+      const yoke = this.held.yoke
+      if (yoke) {
+        yoke.visible = swing > 0.14
+        yoke.scale.x = Math.max(0.14, swing)
+      }
       action.rotation.z = (-(run.shots - 1 + ease(shot, 0, 0.11)) * Math.PI) / 3 + load * Math.PI * 4
     } else {
       action.position.z =
         (rifle ? 41 : 27) * Math.max(slide, rack, !rifle && !run.rounds && load < 0.76 ? 1 : 0)
-      magazine.position.set(-20 * transfer, -(rifle ? 255 : 149) * transfer, 34 * transfer)
+      if (!rifle) magazine.position.set(-20 * transfer, -149 * transfer, 34 * transfer)
     }
-    left.position.set(
-      -transfer * 37 - (rifle ? 24 : 6) * reload,
-      -(rifle ? 176 : 117) * transfer - (rifle ? 135 : 59) * reload + 82 * rack,
-      (rifle ? 158 : 15) * reload + 49 * transfer
-    )
-    left.rotation.z = reload * 0.24
+    if (rifle) {
+      // Roll the bottom of the rifle toward the support hand, preserving
+      // a clear centre. During the middle beat the spent magazine leaves
+      // the lower edge before the fresh one arrives from the left.
+      const ak = id === 5
+      const ready = ease(load, 0, 0.222) * (1 - ease(load, 0.739, 1))
+      const grasp = ease(load, 0.013, 0.192) * (1 - ease(load, 0.691, 0.945))
+      const out = ease(load, 0.193, 0.351) * (1 - ease(load, 0.515, 0.644))
+      const swap = ease(load, 0.334, 0.417) * (1 - ease(load, 0.446, 0.531))
+      const seat = ease(load, 0.626, 0.653) * (1 - ease(load, 0.653, 0.702))
+      const fresh = ease(load, 0.38, 0.48)
+      const dip = out * (72 + 16 * fresh) + 148 * swap
+      const brace = ready * (reduced ? 0.68 : 1)
+      root.position.x += 0.013 * ready * side + 0.006 * seat
+      root.position.y += 0.078 * ready + 0.008 * seat
+      root.position.z -= 0.116 * ready + 0.019 * rack
+      root.rotation.x += -0.057 * ready - 0.035 * seat + 0.033 * rack
+      root.rotation.y += 0.404 * brace - 0.025 * out
+      root.rotation.z -= (reduced ? 0.683 : 0.82) * ready + 0.058 * out
+      magazine.position.set(-13 * out + 72 * swap, -dip, -8 * out + 36 * swap - 26 * fresh * out)
+      magazine.rotation.x = (ak ? 0.147 : 0.036) * out - 0.095 * swap
+      // Position the palm (not the wrist) relative to the magazine.
+      // Releasing it lets the wrist sweep back under the fore-end.
+      const sweep = Math.sin(Math.PI * grasp)
+      left.rotation.set(1.215 * grasp + magazine.rotation.x, 0.025 * grasp, 0.038 * grasp)
+      this.palm.set(-45, -8, -265).applyQuaternion(left.quaternion)
+      left.position
+        .set(
+          -45 + 12 * grasp - 52 * sweep,
+          -8 - (ak ? 128 : 123) * grasp - 26 * sweep,
+          -265 + (ak ? 146 : 153) * grasp
+        )
+        .applyQuaternion(magazine.quaternion)
+        .add(magazine.position)
+        .sub(this.palm)
+    } else {
+      left.position.set(
+        -transfer * 37 - 6 * reload,
+        -117 * transfer - 59 * reload + 82 * rack,
+        15 * reload + 49 * transfer
+      )
+      left.rotation.z = reload * 0.24
+    }
 
     // Eject the case into camera space, leaving it independent of recoil.
     if (fired && !rev && !reduced) {

@@ -173,3 +173,75 @@ test('Animated targets, boss warnings and reticle stay aligned in a compact view
   }
   expect(errors).toEqual([])
 })
+
+test('All 24 weapon finishes keep the Blender hands and complete the reload cycle', async ({ page }) => {
+  const errors = await ready(page)
+  const checked = await page.evaluate(() => {
+    const { qa } = window
+    qa.freeze(true)
+    qa.start(0)
+    const { run, view } = qa
+    const results = []
+    for (let id = 0; id < 6; id++)
+      for (let skin = 0; skin < 4; skin++) {
+        run.profile.weapon = id
+        run.profile.skin[id] = skin
+        run.aim = 0
+        const hand = id < 4 ? 'Support' : 'SupportLong'
+        let travel = 0
+        for (const phase of [0, 0.21, 0.33, 0.44, 0.56, 0.65, 0.8, 1]) {
+          run.reload = (1 - phase) * run.gun.reload
+          view.weapon.update(run, 1 / 60)
+          view.hands.updateMatrixWorld(true)
+          for (const name of ['Trigger_guard', hand + '_guard', 'frame', 'supportHand', 'triggerHand']) {
+            const obj = view.hands.getObjectByName(name)
+            if (!obj?.visible || !obj.matrixWorld.elements.every(Number.isFinite))
+              throw Error('Invalid pose ' + name)
+          }
+          const group = view.hands.getObjectByName(id === 1 ? 'cylinder' : 'magazine')!
+          const offset = Math.abs(id === 1 ? group.position.x : group.position.y)
+          if (phase === 1 && offset > 1e-4) throw Error('Incomplete reseat')
+          travel = Math.max(travel, offset)
+        }
+        if (travel > 0) results.push([id, skin])
+      }
+    return results
+  })
+  expect(checked).toHaveLength(24)
+  expect(errors).toEqual([])
+})
+
+test('Rotating a locked rifle and sampling a finish leave the save intact', async ({ page }) => {
+  const errors = await ready(page)
+  await page.evaluate(() => {
+    window.qa.config.reduced = true
+  })
+  await button(page, 'shop').click()
+  await button(page, 'select-5').click()
+  const inventory = () => page.evaluate(() => JSON.stringify(window.qa.config))
+  const before = await inventory()
+  const preview = page.locator('#preview')
+  const capture = async () => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    )
+    return await preview.screenshot()
+  }
+  const original = await capture()
+  const area = (await preview.boundingBox())!
+  const x = area.x + area.width / 2,
+    y = area.y + area.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 25, y + 21, { steps: 5 })
+  await page.mouse.up()
+  const rotated = await capture()
+  expect(rotated.equals(original)).toBeFalsy()
+  await expect(button(page, 'skin-3')).toBeDisabled()
+  await button(page, 'skin-3').hover({ force: true })
+  expect((await capture()).equals(rotated)).toBeFalsy()
+  await page.mouse.dblclick(x, y)
+  expect(await inventory()).toBe(before)
+  await expect(button(page, 'buy')).toBeDisabled()
+  expect(errors).toEqual([])
+})

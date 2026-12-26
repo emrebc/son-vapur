@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Part, skull, wornFabric, infectedSkin, infectedHair } from './anatomy'
 import { Wardrobe } from './wardrobe'
+import { fineHair } from './faceHair'
 import type { Enemy, Run } from './game'
 import { clamp, dist } from './map'
 
@@ -22,16 +23,47 @@ function profile(
   shine: T.Material,
   skin: T.Material,
   hair: T.Material,
+  wisps: T.Material,
   brass: T.Material
 ) {
   const boss = style - 9
   const outfit = new Wardrobe(style, boss < 0 ? -1 : boss)
   const torso = outfit.torso().mesh('coat', material)
   torso.scale.x = outfit.width
+  const neck = outfit.neck().mesh('neck', skin)
+  const resting = outfit.neck(true).mesh('resting neck', skin)
+  neck.geometry.morphAttributes.position = [resting.geometry.attributes.position]
+  neck.geometry.morphAttributes.normal = [resting.geometry.attributes.normal]
+  neck.updateMorphTargets()
   const near = skull(style, outfit.skin, boss)
   const { f, jaw, eyes } = near
   function attach(parent: T.Mesh, parts: typeof near) {
     if (parts.locks.populated) parent.add(parts.locks.mesh('hair', hair))
+    if (parts.wisps.populated) {
+      const fringe = parts.wisps.mesh('fine hair', wisps)
+      fringe.castShadow = false
+      parent.add(fringe)
+    }
+    if (parts === near && (style === 1 || style === 4)) {
+      // Bind both hair layers to the same two offsets. Vertices above
+      // the ear stay rigid. Only the ends hanging free can trail a turn.
+      for (const child of parent.children) {
+        if (!(child instanceof T.Mesh)) continue
+        const g = child.geometry as T.BufferGeometry
+        const pos = g.attributes.position
+        const lateral = pos.clone(),
+          forward = pos.clone()
+        for (let i = 0; i < pos.count; i++) {
+          const length = ramp(-pos.getY(i), -0.015, 0.109)
+          const w = length * (0.88 + 0.12 * Math.cos(76 * pos.getZ(i)))
+          lateral.setXYZ(i, 0.021 * w, 0.0018 * w, 0)
+          forward.setXYZ(i, 0, 0.0022 * w, 0.017 * w)
+        }
+        g.morphTargetsRelative = true
+        g.morphAttributes.position = [lateral, forward]
+        child.updateMorphTargets()
+      }
+    }
     if (parts.hat.populated) parent.add(parts.hat.mesh('cap', material))
     if (parts.metal.populated) parent.add(parts.metal.mesh('badge', brass))
   }
@@ -112,7 +144,7 @@ function profile(
       knee,
     }
   })
-  return { torso, face, mandible, glare, limbs, farFace, farEyes, veins }
+  return { torso, neck, face, mandible, glare, limbs, farFace, farEyes, veins }
 }
 type Model = ReturnType<typeof profile>
 
@@ -121,7 +153,8 @@ function rig(m: Model, shadow: T.Mesh) {
     pelvis = new T.Group(),
     spine = new T.Group(),
     head = new T.Group()
-  const face = m.face.clone(),
+  const neck = m.neck.clone(),
+    face = m.face.clone(),
     jaw = m.mandible.clone(),
     eyes = m.glare.clone()
   const farFace = m.farFace.clone(),
@@ -131,7 +164,7 @@ function rig(m: Model, shadow: T.Mesh) {
   const shade = shadow.clone()
   root.add(pelvis, shade)
   pelvis.add(spine)
-  spine.add(m.torso.clone(), head)
+  spine.add(m.torso.clone(), neck, head)
   head.add(face, eyes, jaw, farFace, farEyes)
   head.position.set(0, 0.707, 0.067)
   const limbs = m.limbs.map(({ shoulder, elbow, hip, knee, ankle, wrist }, i) => {
@@ -176,7 +209,13 @@ function rig(m: Model, shadow: T.Mesh) {
     root,
     pelvis,
     spine,
+    neck,
     head,
+    movingHair: face.children.filter(
+      (m): m is T.Mesh => m instanceof T.Mesh && !!m.morphTargetInfluences?.length
+    ),
+    hairOffset: new T.Vector2(),
+    hairVelocity: new T.Vector2(),
     face,
     jaw,
     eyes,
@@ -399,6 +438,7 @@ export class Infected {
   private readonly fabric = wornFabric()
   private readonly skin = infectedSkin()
   private readonly hair = infectedHair()
+  private readonly wisps = fineHair()
   private readonly brass = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.31,
@@ -424,7 +464,7 @@ export class Infected {
     const style = e.boss ? 9 + chapter : list[(Math.floor(e.id / 3) + chapter) % list.length]
     let model = this.models.get(style)
     if (!model) {
-      model = profile(style, this.fabric, this.shine, this.skin, this.hair, this.brass)
+      model = profile(style, this.fabric, this.shine, this.skin, this.hair, this.wisps, this.brass)
       this.models.set(style, model)
     }
     const actor = rig(model, this.shadow)
@@ -576,6 +616,7 @@ export class Infected {
         pelvis.rotation.y
       const turn = clamp(wrap(bearing), -0.71, 0.71)
       const gaze = e.active ? Math.atan2(1.55 * e.scale - run.eye, Math.max(d, 0.84)) : 0.13
+      actor.neck.morphTargetInfluences![0] = fall
       head.position.z = 0.067 - 0.064 * fall
       const flinch = actor.skullHit ? 0.705 : 0.197
       head.rotation.set(
@@ -623,6 +664,31 @@ export class Infected {
           (0.104 * breath + 0.42 * contact + 0.56 * wind + 0.19 * reach + 0.11 * jerk) * live +
           0.35 * fall
       )
+      if (actor.near && actor.movingHair.length) {
+        // A damped spring for each axis keeps the free ends in motion
+        // briefly after the head stops, without touching the skull pose.
+        const step = Math.min(dt, 0.042)
+        const targetX =
+          live *
+          clamp(
+            -2.04 * (head.rotation.z + spine.rotation.z) -
+              0.56 * bank +
+              0.21 * swing +
+              swipe * 0.51 * (gather - across),
+            -1,
+            1
+          )
+        const targetZ =
+          live * clamp(0.17 * breath - 0.34 * pace + 0.82 * contact + 0.79 * recoil - 0.34 * gather, -1, 1)
+        const { hairOffset: p, hairVelocity: v } = actor
+        v.x = (v.x + step * 198 * (targetX - p.x)) / (1 + step * 16)
+        v.y = (v.y + step * 179 * (targetZ - p.y)) / (1 + step * 15)
+        p.addScaledVector(v, step)
+        for (const part of actor.movingHair) {
+          part.morphTargetInfluences![0] = p.x
+          part.morphTargetInfluences![1] = p.y
+        }
+      }
       face.morphTargetInfluences![0] = snarl
       jaw.position.set(0, -0.013 * snarl, -0.006 * snarl)
       for (const l of limbs) {
@@ -726,7 +792,7 @@ export class Infected {
     for (const a of this.actors.values()) this.scene.remove(a.root)
     this.actors.clear()
     for (const m of this.models.values()) {
-      for (const o of [m.torso, m.face, m.mandible, m.glare, m.farFace, m.farEyes, m.veins])
+      for (const o of [m.torso, m.neck, m.face, m.mandible, m.glare, m.farFace, m.farEyes, m.veins])
         o?.traverse((node) => {
           if (node instanceof T.Mesh) node.geometry.dispose()
         })
@@ -744,6 +810,8 @@ export class Infected {
     this.shine.dispose()
     this.hair.map?.dispose()
     this.hair.dispose()
+    this.wisps.map?.dispose()
+    this.wisps.dispose()
     this.brass.dispose()
   }
 }
