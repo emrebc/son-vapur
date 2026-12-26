@@ -41,9 +41,15 @@ try {
       const r = qa.run,
         a = r.map.arena
       r.player = { x: a.x, z: a.z + 6 }
-      r.enemies = []
-      for (let i = 0; i < 7; i++) {
-        r.spawn({ x: a.x + ((i % 4) - 1.5) * 1.63, z: a.z - Math.floor(i / 4) * 2 }, i % 4, true, 0.22)
+      r.enemies = [r.boss, ...r.escorts]
+      // Simulate a large second wave reaching the prepared gate squad.
+      for (let i = 0; i < 12; i++) {
+        r.spawn(
+          { x: a.x + ((i % 4) - 1.5) * 1.63, z: a.z + 2.1 - Math.floor(i / 4) * 1.75 },
+          i % 4,
+          true,
+          0.22
+        )
       }
       r.profile.weapon = 4
       qa.freeze(false)

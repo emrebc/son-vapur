@@ -1,6 +1,7 @@
 import { chapters, weapons, type Save } from './data'
 import { clamp, dist, District, type Point } from './map'
 import { createSeededRandom } from './random'
+import { crossed, reloadTiming as timing } from './reload'
 
 export class Enemy {
   head?: { x: number; y: number; z: number }
@@ -21,6 +22,8 @@ export class Enemy {
   wind = 0
   rush = 0
   ability = 3
+  burst = 0
+  burstWait = 0
   constructor(
     p: Point,
     public id: number,
@@ -45,6 +48,10 @@ export type Sound =
   | 'hit'
   | 'hurt'
   | 'reload'
+  | 'remove'
+  | 'seat'
+  | 'pull'
+  | 'release'
   | 'pickup'
   | 'step'
   | 'win'
@@ -71,7 +78,9 @@ export class Run {
   shots = 0
   hits = 0
   enemies: Enemy[] = []
-  boss?: Enemy
+  boss: Enemy
+  readonly escorts: Enemy[] = []
+  readonly engagementDistance: number
   pools: (Point & { life: number })[] = []
   state: 'live' | 'dead' | 'won' = 'live'
   flash = true
@@ -84,9 +93,14 @@ export class Run {
   kill = false
   critical = false
   reload = 0
+  cocked = false
+  get reloadPhase() {
+    return this.reload > 0 ? 1 - this.reload / this.gun.reload : 0
+  }
   cooldown = 0
   ammo: number[]
   step = 0
+  private gait = 0.88
   growl = 0
   message = ''
   notice = 0
@@ -136,7 +150,63 @@ export class Run {
         this.spawn(first, [0, 3, 1, 2, 3][index], false, 0)
       } else this.spawn(path[i], this.uid % 4, false, 1.35)
     }
+    // Stagger the additional street patrols across separate bends, leaving
+    // the very first sightline and the two optional supply routes clear.
+    for (const i of [3, 5, path.length - 6, path.length - 4]) {
+      this.spawn(path[i], (i + index) % 4, false, 1.15)
+    }
     this.waves = [3, Math.floor(path.length * 0.55)]
+    const { arena, side } = this.map
+    this.boss = this.spawn({ x: arena.x, z: arena.z - 3 }, index % 4, false, 0, true)
+    this.boss.ability = 1.45
+    // The entire group exists before the first frame. The arena approach
+    // begins at the last bend. Let the player take a few steps into view.
+    let turn = path.length - 1
+    while (turn > 0 && path[turn - 1].x === arena.x) turn--
+    this.engagementDistance = dist(path[turn], this.boss) - 1.8
+    for (const [i, [dx, dz]] of [
+      [-0.46, -0.08],
+      [0.48, 0.09],
+      [-0.86, -0.64],
+      [0.9, -0.47],
+    ]
+      .slice(0, this.groupSize)
+      .entries()) {
+      const guard = this.spawn(
+        { x: arena.x + dx * side, z: arena.z + dz * side },
+        (index + i + 1) % 4,
+        false,
+        0
+      )
+      guard.yaw = -dx * 0.28
+      this.escorts.push(guard)
+    }
+  }
+  get groupSize() {
+    return [2, 4, 2, 2, 3][this.index]
+  }
+  get fighting() {
+    return this.boss.active && !this.open
+  }
+  private patrol(e: Enemy) {
+    return e === this.boss || this.escorts.includes(e)
+  }
+  private engage(provoked = false) {
+    // A stray shot cannot wake the squad through a wall. A direct hit
+    // does start the fight so nobody can kill a stationary boss for free.
+    if (this.boss.active) return
+    if (
+      !provoked &&
+      (dist(this.player, this.boss) > this.engagementDistance || !this.map.clear(this.player, this.boss, 0.1))
+    )
+      return
+    this.boss.active = true
+    for (const guard of this.escorts) if (guard.hp > 0) guard.active = true
+    if (!this.open) {
+      this.say(chapters[this.index].boss, 1.15)
+      this.vocal(this.boss, 'roar')
+      this.growl = 2.6
+    }
   }
   get gun() {
     return weapons[this.profile.weapon]
@@ -145,10 +215,10 @@ export class Run {
     return this.ammo[this.profile.weapon]
   }
   get open() {
-    return !!this.boss && this.boss.hp <= 0
+    return this.boss.hp <= 0
   }
   get target() {
-    return this.open ? this.map.exit : (this.boss ?? this.map.arena)
+    return this.open ? this.map.exit : this.fighting ? this.boss : this.map.arena
   }
   get eye() {
     return 1.58 + Math.sin(this.bob * 2) * 0.018 * this.moving
@@ -186,7 +256,7 @@ export class Run {
   load() {
     if (!this.reload && this.rounds < this.gun.mag) {
       this.reload = this.gun.reload
-      this.sound('reload')
+      if (this.profile.weapon === 1) this.cocked = false
     }
   }
   damage(n: number, source?: Point) {
@@ -205,6 +275,7 @@ export class Run {
       return
     }
     this.ammo[this.profile.weapon]--
+    if (this.profile.weapon === 1) this.cocked = false
     this.shots++
     this.cooldown = this.gun.interval
     this.kick = 1
@@ -246,7 +317,8 @@ export class Run {
     this.hit = 0.185
     this.critical = head
     target.pain = 0.13
-    target.active = true
+    if (this.patrol(target)) this.engage(true)
+    else target.active = true
     target.hp = Math.max(0, target.hp - this.gun.damage * (head ? 2.25 : 1))
     this.kill = target.hp === 0
     if (this.kill) {
@@ -254,7 +326,7 @@ export class Run {
       if (head) this.headshots++
       this.kills++
       this.reward(reward)
-      if (!this.boss || this.boss.wind <= 0 || target.boss)
+      if (this.boss.wind <= 0 || target.boss)
         this.say(
           target.boss ? 'Çıkış açıldı  +' + reward : (head ? 'Kafadan vuruş  ' : '') + '+' + reward,
           target.boss ? 3 : 1
@@ -272,6 +344,43 @@ export class Run {
       }
     }
   }
+  private reinforce(limit: number) {
+    const { arena, side, route } = this.map
+    const alive = this.enemies.filter((e) => e.hp > 0 && e.active)
+    if (alive.length + this.groupSize > limit) return
+    // Additional waves approach from behind a corner or outside the
+    // player's view, with a buffer for very wide screens and moving limbs.
+    const entries: { point: Point; score: number }[] = []
+    const candidate = (point: Point) => {
+      const d = dist(point, this.player)
+      if (d < 7 || d > 36 || this.enemies.some((e) => e.hp > 0 && dist(e, point) < 1.3)) return
+      const dx = point.x - this.player.x,
+        dz = point.z - this.player.z
+      const behind = dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)
+      const hidden = !this.map.clear(this.player, point)
+      if (!hidden && behind < 2.5) return
+      entries.push({ point, score: Math.abs(12 - d) + (hidden ? 0 : 6) })
+    }
+    for (let i = -4; i <= 4; i++) {
+      for (const sign of [-1, 1]) {
+        candidate({ x: arena.x + sign * side * 1.27, z: arena.z + i * side * 0.29 })
+        if (Math.abs(i) > 1) candidate({ x: arena.x + i * side * 0.29, z: arena.z + sign * side * 1.26 })
+      }
+    }
+    for (const lane of route.slice(-7, -2)) {
+      for (const dx of [-1.5, 0, 1.5]) {
+        const q = { x: lane.x + dx, z: lane.z }
+        if (this.map.clear(lane, q, 0.36)) candidate(q)
+      }
+    }
+    const picks: Point[] = []
+    for (const { point } of entries.sort((a, b) => a.score - b.score)) {
+      if (picks.every((pos) => dist(pos, point) > 1.65)) picks.push(point)
+      if (picks.length === this.groupSize) break
+    }
+    if (picks.length !== this.groupSize) return
+    for (const [i, p] of picks.entries()) this.spawn(p, this.index === 4 ? 1 : i % 2, true, 0)
+  }
   special(e: Enemy, dt: number) {
     const p = this.player
     e.ability -= dt
@@ -288,16 +397,10 @@ export class Run {
       if (e.wind <= 0) {
         if (this.index === 0 || this.index === 4) {
           e.rush = 1.05
-          if (this.index === 4 && this.enemies.length < 14)
-            for (const side of [-1, 1])
-              this.spawn({ x: this.map.arena.x + side * 5, z: this.map.arena.z - 5 }, 1)
+          if (this.index === 4) this.reinforce(14)
         } else if (this.index === 1) {
           this.vocal(e, 'mob')
-          for (let i = 0; i < 3 && this.enemies.length < 18; i++)
-            this.spawn(
-              { ...this.map.arena, x: this.map.arena.x + (i - 1) * 4, z: this.map.arena.z - 4 },
-              i % 2
-            )
+          this.reinforce(18)
         } else this.pools.push({ ...p, life: this.index === 3 ? 1.55 : 6.2 })
       }
       return true
@@ -320,6 +423,10 @@ export class Run {
     }
     const p = this.player,
       d = dist(p, e)
+    if (!e.active && this.patrol(e)) {
+      e.pain = Math.max(0, e.pain - dt)
+      return
+    }
     if (!e.active && d < (this.shots ? 16 : 10) && this.map.clear(e, p)) e.active = true
     if (!e.active) return
     if (d < 8 && this.growl <= 0 && (!e.boss || e.ability > 3.2)) {
@@ -339,11 +446,20 @@ export class Run {
     e.attack = Math.max(0, e.attack - dt)
     if (e.boss && this.special(e, dt)) return
     const clear = this.map.clear(e, p, 0.12)
+    // Only the lean runners commit to a short surge. A wall, a hit
+    // or entering striking distance cuts the burst without a speed snap.
+    if (e.type === 1 && !e.boss) {
+      e.burstWait = Math.max(0, e.burstWait - dt)
+      const canRun = clear && !e.pain && !e.strike && !e.attack
+      if (!e.burstWait && canRun && d > 4 && d < 10.5) e.burstWait = 5.6 + (e.id % 4) * 0.24
+      const push = canRun && d > 1.95 && e.burstWait > 4.3 + (e.id % 4) * 0.24
+      e.burst += clamp(Number(push) - e.burst, -dt * 4.8, dt * 3.8)
+    }
     const goal = clear ? p : this.map.path(e, p)[0]
     e.yaw = Math.atan2(goal.x - e.x, goal.z - e.z)
     const r = e.boss ? 0.62 : 0.31
     if (d > r + 0.65 || !clear) {
-      const speed = e.speed * dt * (e.pain > 0 && !e.boss ? 0.24 : 1)
+      const speed = e.speed * (1 + 0.22 * e.burst) * dt * (e.pain > 0 && !e.boss ? 0.24 : 1)
       this.map.move(e, Math.sin(e.yaw) * speed, Math.cos(e.yaw) * speed, r)
       e.walk += speed * 5.5
     }
@@ -401,25 +517,50 @@ export class Run {
     this.notice -= dt
     this.hurt -= dt
     this.growl -= dt
-    this.step -= dt
     if (this.reload > 0) {
+      const before = this.reloadPhase
       this.reload = Math.max(0, this.reload - dt)
-      if (!this.reload) this.ammo[this.profile.weapon] = this.gun.mag
+      const after = this.reload ? this.reloadPhase : 1,
+        revolver = this.profile.weapon === 1
+      if (crossed(before, after, timing.remove)) this.sound('remove')
+      if (!revolver && crossed(before, after, timing.seat)) this.sound('seat')
+      if (crossed(before, after, revolver ? timing.closeDrum : timing.pull)) this.sound('pull')
+      if (crossed(before, after, revolver ? timing.hammer : timing.slam)) this.sound('release')
+      if (!this.reload) {
+        this.ammo[this.profile.weapon] = this.gun.mag
+        if (revolver) this.cocked = true
+      }
     }
     const mag = Math.hypot(input.side, input.forward)
-    this.moving += ((mag ? 1 : 0) - this.moving) * Math.min(1, 12 * dt)
+    let travel = 0
     if (mag) {
       const speed = input.aim ? 2.08 : input.sprint ? 5.25 : 3.34
       const x = (input.side * speed * dt) / mag,
         z = (-input.forward * speed * dt) / mag
       const s = Math.sin(this.yaw),
         c = Math.cos(this.yaw)
+      const oldX = p.x,
+        oldZ = p.z
       map.move(p, c * x + s * z, -s * x + c * z, 0.34)
-      this.bob += speed * dt * 2.12
-      if (this.step <= 0) {
-        this.sound('step')
-        this.step = 1.55 / speed
+      travel = Math.min(speed * dt, Math.hypot(p.x - oldX, p.z - oldZ))
+    }
+    // Advancing into a wall cannot play footsteps. One phase drives the
+    // camera, weapon sway, water rings and left/right sole contacts.
+    const moving = travel > 0.0001
+    this.moving += ((moving ? 1 : 0) - this.moving) * Math.min(1, 12 * dt)
+    if (moving) {
+      const stride =
+        1.48 + 0.043 * Math.sin(this.step * 2.37) + (input.aim ? -0.135 : input.sprint ? 0.065 : 0)
+      this.gait += travel / stride
+      if (this.gait >= 1) {
+        this.gait -= 1
+        const side = this.step++ % 2 ? 0.12 : -0.12
+        const pressure = input.aim ? 0.61 : input.sprint ? 1.32 : 1
+        this.sound('step', side, pressure)
       }
+      this.bob = Math.PI * (this.step + this.gait - 1.25)
+    } else if (this.moving < 0.035) {
+      this.gait = 0.88
     }
     if (input.fire) this.shoot()
     for (const cache of map.caches)
@@ -432,24 +573,36 @@ export class Run {
       }
     if (this.waves.length && dist(p, map.route[this.waves[0]]) < map.side * 0.8) {
       const k = this.waves.shift()!
-      const stressed = this.hp < 36 || this.enemies.filter((e) => e.active && e.hp > 0).length >= 3
+      const stressed = this.hp < 36 || this.enemies.filter((e) => e.active && e.hp > 0).length >= 6
       const marksman = this.hp > 85 && this.hits >= 5 && this.headshots / this.shots > 0.45
-      const count = 3 + this.index + (stressed ? -1 : marksman ? 2 : 0)
+      const count = 2 * (3 + this.index + (stressed ? -1 : marksman ? 2 : 0))
       const hidden = map.route.slice(k + 1, k + 5).filter((q) => !map.clear(p, q))
       for (let n = 0; n < count; n++) {
         const home = hidden[n % hidden.length] ?? map.route[k + 2 + (n % 2)]
-        this.spawn(home, stressed && n === 1 ? 0 : n % 4, true, 2.3)
+        // Fill hidden lanes first. Spread larger waves across the width of
+        // each street so the extra bodies never start in the same spot.
+        let spot = home
+        let best = -1
+        for (let j = 0; j < 32; j++) {
+          const q = {
+            x: home.x + (this.seed() - 0.5) * (map.side - 1.25),
+            z: home.z + (this.seed() - 0.5) * (map.side - 1.25),
+          }
+          if (!map.clear(home, q, 0.36)) continue
+          const gap = this.enemies.reduce((d, e) => (e.hp <= 0 ? d : Math.min(d, dist(q, e))), 2)
+          const score = gap + (map.clear(p, q) ? 0 : 3)
+          if (score > best) {
+            spot = q
+            best = score
+          }
+          if (score > 4.1) break
+        }
+        this.spawn(spot, stressed && n % 4 === 1 ? 0 : n % 4, true, 0)
       }
       this.sound('mob', 0, 0.78)
       this.growl = 2.1
     }
-    if (!this.boss && dist(p, map.arena) < map.side * 1.76) {
-      this.boss = this.spawn({ ...map.arena, z: map.arena.z - 3 }, this.index % 4, true, 0, true)
-      this.boss.ability = 1.45
-      this.say('Geçit kapandı', 1.1)
-      this.vocal(this.boss, 'roar')
-      this.growl = 2.6
-    }
+    this.engage()
     for (const e of this.enemies) this.updateEnemy(e, dt)
     this.separateBodies()
     this.enemies = this.enemies.filter((e) => e.dead < 3)

@@ -19,13 +19,14 @@ import {
   Menu,
   type IconNode,
 } from 'lucide'
-import { chapters, dispatches, skins, weapons, type Save } from './data'
+import { shopMarkup } from './shop'
+import { chapters, dispatches, type Save } from './data'
 import { Run } from './game'
 import { dist } from './map'
 import { createSeededRandom } from './random'
 
 export const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!
-export type Page = 'home' | 'chapters' | 'shop' | 'settings' | 'play' | 'pause' | 'won' | 'dead'
+export type Page = 'home' | 'loading' | 'chapters' | 'shop' | 'settings' | 'play' | 'pause' | 'won' | 'dead'
 const icon = (n: IconNode) => createElement(n, { 'stroke-width': 1.8 }).outerHTML
 const num = (n: number) => String(n).padStart(2, '0')
 const upper = (s: string) => s.toLocaleUpperCase('tr')
@@ -61,7 +62,7 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
   const m = $('#menu')
   document.body.dataset.page = page
   $('#hud').hidden = page !== 'play'
-  m.hidden = page === 'play'
+  m.hidden = page === 'play' || page === 'loading'
   if (m.hidden) {
     m.innerHTML = ''
     return
@@ -86,28 +87,7 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
       )
       .join('')}</nav>${back()}</section>`
   } else if (page === 'shop') {
-    const w = weapons[id],
-      owned = s.owned.includes(id),
-      equipped = s.weapon === id
-    body = `<section class="arsenal">${head('SİLAHLAR  /  KAPLAMALAR', 'Cephanelik')}
-      <div class="columns"><nav class="weapons">${weapons
-        .map(
-          (w, i) => `<button data-act="select-${i}" class="${id === i ? 'active' : ''}">${upper(w.name)}
-        <span>${i === s.weapon ? 'KUŞANILDI' : s.owned.includes(i) ? 'ENVANTERDE' : pts(w.cost)}</span></button>`
-        )
-        .join('')}</nav>
-      <article><div id="preview" tabindex="0" role="group" aria-label="Silahı fareyle sürükle veya sağ ve sol oklarla döndür. Enter ile sıfırla." title="Döndürmek için sürükle, sıfırlamak için çift tıkla"><span>${icon(RotateCcw)} SÜRÜKLE</span></div>
-        <div class="specs"><b>${upper(w.name)}</b><small>HASAR &nbsp;${w.damage}　/　ŞARJÖR &nbsp;${w.mag}</small></div>
-        <div class="skins">${skins
-          .map((k, i) => {
-            const have = s.finishes[id].includes(i)
-            return `<button data-act="skin-${i}" class="${s.skin[id] === i ? 'chosen' : ''}" ${!owned || (!have && s.points < k.cost) ? 'disabled' : ''}
-            style="--skin:#${k.color.toString(16)}"><i></i>${k.name}<small>${have ? (s.skin[id] === i ? 'SEÇİLİ' : 'UYGULA') : k.cost + ' P'}</small></button>`
-          })
-          .join('')}</div>
-        <button class="primary" data-act="buy" ${equipped || (!owned && s.points < w.cost) ? 'disabled' : ''}>${icon(equipped ? Check : Crosshair)}
-        ${equipped ? 'KUŞANILDI' : owned ? 'KUŞAN' : s.points < w.cost ? 'YETERSİZ PUAN' : 'SATIN AL  /  ' + w.cost + ' P'}</button>
-      </article></div>${back()}</section>`
+    body = shopMarkup(s, id, silhouettes)
   } else if (page === 'settings') {
     body = `<section class="settings">${head('SON VAPUR', 'Ayarlar')}
       <label>Ses <input id="volume" type="range" min="0" max="1" step=".01" value="${s.volume}"></label>
@@ -156,7 +136,7 @@ const silhouettes = [
 let slot = -1
 export function hud(r: Run) {
   const ch = chapters[r.index],
-    fight = r.boss && !r.open
+    fight = r.fighting
   write('#objective small', '0' + (r.index + 1) + '  /  ' + upper(ch.name) + '   •   ' + ch.when)
   write(
     '#objective b',
@@ -200,7 +180,16 @@ export function hud(r: Run) {
   const warning = !!(fight && r.boss!.wind > 0)
   write('#message', warning ? ch.hint : r.notice > 0 ? r.message : '')
   el('#message').classList.toggle('warning', warning)
-  write('#reload', r.reload ? 'DOLDURULUYOR' : !r.rounds ? '[ R ]  ŞARJÖR DEĞİŞTİR' : '')
+  write(
+    '#reload',
+    r.reload
+      ? r.reloadPhase > 0.6
+        ? 'KURULUYOR'
+        : 'DOLDURULUYOR'
+      : !r.rounds
+        ? '[ R ]  ŞARJÖR DEĞİŞTİR'
+        : ''
+  )
   el('#tip').hidden = r.time > 6 || r.shots > 0 || innerWidth < 1100 || r.aim > 0.1 || !!fight
   el('#reticle').setAttribute(
     'transform',

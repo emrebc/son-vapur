@@ -2,13 +2,17 @@
 
 ## Tarayıcı ve kurallar
 
-Yerel macOS ve Chrome kontrolünde `npm run check:format`, `npm run build` ve 20 Playwright testi geçti. Bağımlılık taramasında `npm audit` açık bildirmedi. GitHub Actions iş akışı repoda hazır. Uzak çalıştırma yapılmadı.
+Yerel macOS ve Chrome kontrolünde `npm run check:format`, `npm run build` ve 34 Playwright testi geçti. Bağımlılık taramasında `npm audit` açık bildirmedi. GitHub Actions iş akışı repoda hazır. Uzak çalıştırma yapılmadı.
 
 - İki rota testi beş bölümü sırayla oynuyor. Birinde başlangıç P20’siyle, diğerinde tüm çantalar ve satın alımlarla ilerliyor. Yürüyüş, ateş, doldurma ve silah değiştirme girdileri kullanılıyor. Düşmanlar bu testlerde olağan yerlerinde ve canlarında doğuyor.
+- Düşman grubu testleri ilk karedeki refakatçileri, eşiği geçmeden beklemeyi, duvar arkasından tetiklenmemeyi, erken isabette karşılık vermeyi ve takviyelerin görüş dışından gelmesini sınar. İki dalga beş bölümün her birinde üç ayrı zorluk koşuluyla kontrol edilir.
+- Doldurma testleri altı silahı doluluk durumuna göre ve 24 ile 90 Hz simülasyonlarda inceler. Şarjör oturmadan kurma yapılmaması, sürgü ve kolların ayrılmaması, kesintide son sesin çalmaması ve son kareden önce ateş edilememesi denetlenir.
+- Beş adım bankasındaki 80 kesitin ayrımı, koşu ritmi ve duvara yaslanınca adımların durması test edilir. Koşucu enfekteler ile diğer türlerin hızları karşılaştırılır.
+- Yükleme testinde bir doku önce bekletilir, sonra eksik dosya hatası üretilir. Esc, tekrar deneme ve %100’e kadar kesintisiz ilerleme kontrol edilir. Fare için tarayıcı kilidi açıkken iki tam turdan fazlası, kilit reddedildiğinde iki yönde tam tur sınanır.
 - Kural testleri duvarlar, hasar, cephane, puan, kayıt, ölüm, yeniden deneme, tek seferlik olaylar, silah sesleri ve mekân yankılarını kapsıyor. Bir ses çalarken yön değiştirme, uzaklaşma ve duvar arkasına geçme de sınanıyor.
-- Üç görsel test gerçek Chrome penceresinde WebGL çıktısını, menüyü, 31 ses örneğini, odaklanmayı, HUD yerleşimini, kafa hedeflerini, kilitli geçidi ve bölüm sonu akışını kontrol ediyor. Geçit arayüzünü izole eden test konum ve boss canını doğrudan ayarlıyor.
-- Blender testleri burun kabartmasını, iki kulak ağını, üç el pozundaki dokuz malzeme grubunu ve 23 silah grubunu denetler. Oyunda 24 silah ve kaplama seçeneğinin tamamı için sekiz doldurma aşaması kontrol edilir. Her aşamada el geometrisi ve konumları denetlenir. Son aşamada şarjör veya tambur başlangıç konumuna dönmelidir.
-- Kilitli bir AK-47’nin önizlemesi sürüklenip geçici olarak Saltanat kaplamasıyla gösterilir. Hem dönüşte hem kaplamada görüntü değişir. Test, oyuncu kaydının aynı kaldığını doğrular.
+- Görsel testler gerçek Chrome penceresinde WebGL çıktısını, menüyü, 32 ses dosyasını, odaklanmayı, HUD yerleşimini, kafa hedeflerini, kilitli geçidi ve bölüm sonu akışını kontrol ediyor. Geçit arayüzünü izole eden test konum ve boss canını doğrudan ayarlıyor.
+- Blender testleri burun kabartmasını, iki kulak ağını, üç el pozundaki dokuz malzeme grubunu ve 23 silah grubunu denetler. Oyunda 24 silah ve kaplama seçeneğinin tamamı için on bir doldurma aşaması kontrol edilir. Her aşamada el geometrisi ve konumları denetlenir. Son aşamada şarjör veya tambur başlangıç konumuna dönmelidir.
+- Kilitli bir AK-47’nin önizlemesi sürüklenip geçici olarak Saltanat kaplamasıyla gösterilir. Hem dönüşte hem kaplamada görüntü değişir. Test, oyuncu kaydının aynı kaldığını doğrular. Onay iptali, tek seferlik tahsilat, kalıcı envanter ve satın alınmış kaplamayı ücretsiz yeniden uygulama da denetlenir.
 - Statik üretim sürümünde yerel kaynaklar, giriş ve ana menü, altı silahın önizlemesi, ateş, doldurma, odaklanma, duraklatma, kalite değişimi ve menüye dönüş sınandı. Kontrolde hatalı HTTP yanıtı, tarayıcı hatası veya üçüncü taraf ağ isteği yoktu. Bu sürümde geliştirici kontrolü etkin değil.
 
 ## Görsel değerlendirme
@@ -45,19 +49,19 @@ Son modellerin 1600 × 900 oyun kadrajlarında iki bağımsız eleştirmen ajan 
 
 ## Yoğun sahne
 
-`npm run dev` çalışırken başka terminalde `npm run inspect:canvas` ve `npm run inspect:combat` kullanılabilir. Çıktılar `artifacts/quality-2/report.json` ve `artifacts/stress.json` altındadır. İkinci komut yedi enfekte ile boss karşısında 9 atışlık kontrollü bir yük üretir. Her örnekte ısınma sonrasında 77 tarayıcı karesi ölçülür.
+`npm run dev` çalışırken başka terminalde `npm run inspect:canvas` ve `npm run inspect:combat` kullanılabilir. Çıktılar `artifacts/quality-2/report.json` ve `artifacts/stress.json` altındadır. İkinci komut on iki enfekte, bölüm sonu yaratığı ve refakatçileri karşısında 9 atışlık kontrollü bir yük üretir. Her örnekte ısınma sonrasında 77 tarayıcı karesi ölçülür.
 
-İlk çevre onayına giden sürümde Chrome, 1280 × 720 ve piksel oranı 1 ile beş senaryoda da 30 kare/sn bildirdi. Yüksek ayarda iskelede zirve yaklaşık 2,63 milyon çizilen üçgen ve 623 çizim çağrısıydı. Bu sayı sahnenin bir karesinde çizilen toplamı gösterir. Başsız tarayıcıda ölçülen kare aralığı cihazın üst performans sınırını veya uzun oyun seanslarında kalıcı kare hızını belirlemez.
+Yerel macOS sisteminde başsız Chrome 159 ile aynı senaryoyu 1280 × 720 çözünürlükte ve piksel oranı 1 ile iki kez çalıştırdık. Karaköy ve hastanede 15, iskelede 16 düşman yerleştirildi. Testte aynı anda yakında bulunan düşmanların sayısını artırmak için sokaktaki normal karşılaşmaları atladık. İki turda da tarayıcı hatası görülmedi.
 
-Son Blender modelleriyle Chrome 159 aynı beş senaryoda ve 1280 × 720 çözünürlükte 59–60 kare/sn bildirdi. İlk çalıştırma ile sonraki çalıştırmanın tarayıcı zamanlaması farklıdır. Bu değerlerden iki kat hızlandığı sonucu çıkarılamaz.
-
-| Yer | Ayar | Zirve üçgen | Zirve çizim çağrısı | Kare/sn | Kare süresi, 95. yüzdelik |
+| Yer | Ayar | Zirve üçgen | Zirve çizim çağrısı | İlk tur kare/sn | İkinci tur kare/sn |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Karaköy | Yüksek | 2.619.754 | 557 | 59 | 16,8 ms |
-| Haliç Hastanesi | Yüksek | 1.746.456 | 489 | 60 | 16,8 ms |
-| Son İskele | Yüksek | 2.819.998 | 625 | 60 | 16,8 ms |
-| Karaköy | Dengeli | 2.647.235 | 544 | 60 | 16,8 ms |
-| Karaköy | Performans | 1.506.602 | 295 | 60 | 16,7 ms |
+| Karaköy | Yüksek | 3.880.648 | 779 | 60 | 42 |
+| Haliç Hastanesi | Yüksek | 3.024.932 | 712 | 60 | 50 |
+| Son İskele | Yüksek | 4.465.024 | 960 | 44 | 39 |
+| Karaköy | Dengeli | 3.871.537 | 765 | 55 | 60 |
+| Karaköy | Performans | 2.357.312 | 438 | 60 | 60 |
+
+Zirve değerleri iki turda gözlenen en yüksek kare başı toplamlarıdır. Çizilen üçgen sayısına yansıma ve gölge geçişleri dahildir. Bu kısa test bilgisayarın üst sınırını veya uzun oyun seanslarındaki kare hızını belirlemez. En ağır sahne olan Son İskele’de yüksek ayarda sabit 60 kare/sn elde edilemedi. Kalabalıkta akıcılık düşerse Ayarlar’dan Dengeli veya Performans seçilebilir.
 
 ## Sınırlar
 

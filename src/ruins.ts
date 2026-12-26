@@ -17,7 +17,7 @@ function objects(k: Kit) {
   const tie = new T.TorusGeometry(0.066, 0.007, 6, 17).rotateX(pi / 2)
   tie.userData.detail = true
   const slots = new Map<string, { geometry: T.BufferGeometry; material: T.MeshStandardMaterial }>()
-  const loader = new GLTFLoader()
+  const loader = new GLTFLoader(k.manager)
   return (
     name: Prop,
     x: number,

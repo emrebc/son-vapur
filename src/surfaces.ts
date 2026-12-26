@@ -25,8 +25,8 @@ const styles: Record<Finish, [number, number, number, number]> = {
   planks: [2.25, 0.93, 0.01, 0.88],
   rust: [2.03, 0.89, 0.38, 0.66],
 }
-export function surface(scan: string, size: number, role: Finish, quality = 1) {
-  const loader = new T.TextureLoader()
+export function surface(scan: string, size: number, role: Finish, quality = 1, manager?: T.LoadingManager) {
+  const loader = new T.TextureLoader(manager)
   const high = quality === 2 && !!relief[scan]
   const load = (kind: string) => {
     const res = quality === 2 && scans2k.includes(scan) && (kind === 'diff' || kind === 'nor_gl') ? 2 : 1

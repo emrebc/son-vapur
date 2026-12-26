@@ -105,7 +105,8 @@ export class District {
       [
         [0, -2, -1, 0],
         [3, -6, 1, 0],
-        [0, -9, -1, 0],
+        // Keep the pier's last supply detour before the captain's sightline.
+        [0, -7, -1, 0],
       ],
     ][index]
     for (const [u, v, dx, dz] of branches) {

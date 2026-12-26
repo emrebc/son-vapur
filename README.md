@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-[Oyunu aç](http://127.0.0.1:5188/). Müzik otomatik başlamazsa **Jeneriği çal** düğmesine bas. Tarayıcı fareyi yakalayamazsa oyun alanına tıkla. Görüntü ağır gelirse Ayarlar menüsünden Dengeli veya Performans seç. Ani ışık ve sarsıntıya duyarlılığın varsa başlamadan önce azaltma ayarını aç.
+[Oyunu aç](http://127.0.0.1:5188/). Müzik otomatik başlamazsa **Jeneriği çal** düğmesine bas. Oyun başlarken fare yakalanır, böylece sağa veya sola sınırsız dönebilirsin. Tarayıcı fareyi yakalayamazsa dönüşü sürdürmek için imleci oyun alanının sağ veya sol kenarında tut. İmleci içeri çekince dönüş durur. Oyun alanına tıklayarak yakalamayı yeniden deneyebilirsin. Görüntü ağır gelirse Ayarlar menüsünden Dengeli veya Performans seç. Ani ışık ve sarsıntıya duyarlılığın varsa başlamadan önce azaltma ayarını aç.
 
 | Girdi | İşlev |
 | --- | --- |
@@ -23,12 +23,14 @@ npm run dev
 | R · F | Doldur ve el fenerini aç veya kapat |
 | 1–6 · tekerlek | Sahip olduğun silahlar arasında geç |
 | B | Cephaneliği aç veya kapat |
-| Esc · P | Duraklat |
+| Esc · P | Duraklat. Yükleme ekranında Esc ana menüye döner. |
 | ↑ ↓ · Enter | Menüde seçim yap |
 
-Puanlar, silahlar, kaplamalar ve bölüm ilerlemesi tarayıcıda `son-vapur-01` anahtarına kaydedilir. Her adres ve portun kaydı ayrıdır. Bölüm içinde öldüğünde envanterin ve puanın korunur. Şarjör boşalınca R’ye bas veya tetiğe tekrar dokun. Yedek cephane sınırsız.
+Puanlar, silahlar, kaplamalar ve bölüm ilerlemesi tarayıcıda `son-vapur-01` anahtarına kaydedilir. Her adres ve portun kaydı ayrıdır. Bölüm içinde öldüğünde envanterin ve puanın korunur. Şarjör boşalınca R’ye bas veya tetiğe tekrar dokun. Son kurma hareketi bittiğinde silah yeniden ateşe hazırdır. Yedek cephane sınırsız.
 
-Cephanelikte modeli fareyle sürükleyerek döndürebilir, çift tıklayarak başlangıç açısına dönebilirsin. Önizleme alanı klavye odağındayken sağ ve sol oklarla döndür, Enter ile sıfırla. İmleci kaplamaların üzerinde gezdirerek kilitli silahlarda bile renk ve dokuyu dene. Önizleme ücretsizdir.
+Cephanelikte modeli fareyle sürükleyerek döndürebilir, çift tıklayarak başlangıç açısına dönebilirsin. Önizleme alanı klavye odağındayken sağ ve sol oklarla döndür, Enter ile sıfırla. Tekerlekle yakınlaştır. Sağ tıkla sürükleyerek modeli kaydır. Kaplamaya tıklayarak seçimi sabitle. Kilitli silahlar dahil tüm önizlemeler ücretsizdir. Satın al düğmesinden sonra fiyat ve kalan bakiye görünür. Puan ancak işlem onaylanınca düşer. Yeni silah fabrika kaplamasıyla açılır. Diğer kaplamaların her biri için ayrı onay gerekir.
+
+Her bölüm için oyun dünyasından ayrı bir yükleme görüntüsü var. Çubuk seslerin, dokuların, modellerin, sahne kurulumunun ve ilk karenin tamamlanma durumunu ağırlıklı olarak ölçer. Yüzde, aktarılan dosya boyutunun oranı değildir. Yükleme sırasında oyun süresi işlemez. Eksik bir görsel kaynakta tekrar deneme ve ana menüye dönme seçenekleri sunulur.
 
 ## Derleme ve doğrulama
 
@@ -53,7 +55,7 @@ Chrome yüklü macOS sistemlerinde testler kurulu Chrome’u kullanır. Diğer s
 - [Blender dosyaları, düzenleme ve oyuna aktarma](docs/BLENDER.md)
 - [Doğrulama ve görsel kalite değerlendirmesi](docs/KALITE.md)
 
-`src/game.ts` ve `map.ts` simülasyonu, `view.ts`, `world.ts` ve `film.ts` görüntüyü, `infected.ts`, `anatomy.ts` ve `wardrobe.ts` karakterleri yönetir. `src/audio.ts` ses karışımını, `acoustics.ts` mekân tepkisini, `accents.ts` tek seferlik çevre seslerini içerir. Menü ve HUD için `ui.ts` ve `style.css` dosyalarına bak.
+`src/game.ts` ve `map.ts` simülasyonu, `view.ts`, `world.ts` ve `film.ts` görüntüyü, `infected.ts`, `anatomy.ts` ve `wardrobe.ts` karakterleri yönetir. `src/audio.ts` ses karışımını, `footsteps.ts` zemin ve hız seçimini, `acoustics.ts` mekân tepkisini, `accents.ts` tek seferlik çevre seslerini içerir. Menü ve HUD için `ui.ts` ve `style.css`, mağaza için `shop.ts` ve `shop.css`, yükleme ekranı için `loading.ts` ve `loading.css`, fare denetimi için `look.ts` dosyalarına bak.
 
 ## Ekran görüntüleri
 

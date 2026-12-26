@@ -266,7 +266,7 @@ export class Part {
   }
 }
 
-export function wornFabric() {
+export function wornFabric(manager?: T.LoadingManager) {
   const rng = createSeededRandom(9876)
   const size = 512,
     canvas = document.createElement('canvas')
@@ -301,7 +301,7 @@ export function wornFabric() {
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   map.wrapS = map.wrapT = T.RepeatWrapping
-  const normalMap = new T.TextureLoader().load('./textures/denim_fabric_nor_gl_1k.jpg')
+  const normalMap = new T.TextureLoader(manager).load('./textures/denim_fabric_nor_gl_1k.jpg')
   normalMap.wrapS = normalMap.wrapT = T.RepeatWrapping
   return new T.MeshStandardMaterial({
     map,

@@ -7,9 +7,11 @@ import '@fontsource/barlow-condensed/latin-ext-700.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import '@fontsource/ibm-plex-mono/latin-ext-500.css'
 import './style.css'
-import { chapters, purchase, readSave, storageKey } from './data'
+import { bindShop } from './shop'
+import { chapters, readSave, storageKey } from './data'
 import { idle, Run } from './game'
-import { clamp } from './map'
+import { ChapterLoad } from './loading'
+import { MouseLook } from './look'
 import { Display, LevelView } from './view'
 import { Accents } from './accents'
 import { AudioBus } from './audio'
@@ -25,8 +27,11 @@ let page: Page = 'home',
   choice = config.weapon,
   oldVol = 0.55,
   paused = false
-let loose = false,
-  hadLock = false
+let loading: ChapterLoad | undefined
+const look = new MouseLook(canvas, () => {
+  if (page === 'loading') navigate('home')
+  else pause()
+})
 let prev = performance.now(),
   frame = 0
 const keys = new Set<string>(),
@@ -49,56 +54,38 @@ function refresh() {
   show(page, config, run, choice)
   if (page === 'shop') {
     init()
-    display.preview(choice, config.skin[choice])
-    const panel = $('#preview')
-    panel.onpointerdown = (event) => {
-      if (event.button === 0) panel.setPointerCapture(event.pointerId)
-    }
-    panel.onpointermove = (event) => {
-      if (panel.hasPointerCapture(event.pointerId))
-        display.turn(event.movementX * 0.012, event.movementY * 0.009)
-    }
-    panel.ondblclick = () => display.resetInspection()
-    panel.onkeydown = (event) => {
-      const dir = event.code === 'ArrowLeft' ? -1 : event.code === 'ArrowRight' ? 1 : 0
-      if (dir) display.turn(dir * 0.28, 0)
-      else if (event.code === 'Enter' || event.code === 'Home') display.resetInspection()
-      else return
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    // Inspect any finish, even on a locked weapon. Only purchase() changes
-    // inventory, currency or the currently equipped finish.
-    let current = config.skin[choice]
-    const sample = (index: number) => {
-      if (index === current || page !== 'shop' || !panel.isConnected) return
-      current = index
-      display.preview(choice, index)
-    }
-    document.querySelectorAll<HTMLButtonElement>('.skins button').forEach((button, index) => {
-      button.onpointerenter = button.onfocus = () => sample(index)
-      button.onblur = () => sample(config.skin[choice])
-    })
-    $('.skins').onpointerleave = () => sample(config.skin[choice])
+    bindShop(
+      config,
+      choice,
+      display,
+      (id) => {
+        choice = id
+      },
+      (before) => {
+        if (before !== config.weapon && run) {
+          run.reload = 0
+          run.cooldown = 0.2
+        }
+        save()
+        audio.play('pickup')
+      },
+      () => {
+        audio.unlock()
+        audio.play('dry')
+      }
+    )
   }
-}
-function capture() {
-  if (!canvas.requestPointerLock) {
-    loose = true
-    return
-  }
-  void canvas.requestPointerLock()?.catch(() => {
-    if (page === 'play') loose = true
-  })
 }
 function navigate(next: Page) {
-  if (next === page && next !== 'play') return
+  if (next === page && next !== 'play' && next !== 'loading') return
+  const fromLoading = page === 'loading'
+  loading?.dispose()
+  loading = undefined
   if (next === 'shop' || next === 'settings' || next === 'chapters') back = page
   page = next
-  audio.music(page === 'home' || (!run && page !== 'play'))
+  audio.music(page === 'home' || (!run && page !== 'play' && page !== 'loading'))
   if (page !== 'play') {
-    hadLock = loose = false
-    document.exitPointerLock?.()
+    look.release()
     keys.clear()
     Object.assign(input, idle)
     audio.ambient(-1)
@@ -117,22 +104,58 @@ function navigate(next: Page) {
     prev = performance.now()
     audio.ambient(run!.index)
     refresh()
-    capture()
+    if (!fromLoading) look.capture()
     return
   }
   refresh()
 }
-function start(i: number) {
-  init()
-  view?.dispose()
-  run = new Run(i, config)
+function createRun(i: number) {
+  const next = new Run(i, config)
+  next.sound = audio.play
+  next.save = save
+  return next
+}
+function enter(level: LevelView) {
+  run = level.run
+  view = level
   events = new Accents(run.map, Date.now())
-  run.sound = audio.play
-  run.save = save
-  view = new LevelView(display, run)
   navigate('play')
 }
+async function start(i: number) {
+  if (!chapters[i]) return
+  navigate('loading')
+  const screen = (loading = new ChapterLoad($('#transit'), i, config.reduced))
+  // Request relative mouse input in the same user gesture as the button,
+  // before decoding and GPU work can consume the browser's activation.
+  look.capture()
+  let next: LevelView | undefined
+  try {
+    const sounds = screen.audio(audio)
+    await screen.begin()
+    view?.dispose()
+    view = undefined
+    run = undefined
+    init()
+    const level = createRun(i)
+    await screen.district()
+    next = await LevelView.prepare(display, level, screen.manager, (part) => screen.built(part))
+    await screen.finish(display, next, sounds)
+    enter(next)
+    if (document.hidden) pause()
+  } catch (error) {
+    next?.dispose()
+    if (screen.signal.aborted) return
+    console.error('Bölüm açılamadı', error)
+    look.release()
+    screen.fail()
+  }
+}
 function action(act: string) {
+  if (page === 'loading') {
+    if (act === 'home') navigate('home')
+    else if (act === 'load-retry' && loading) void start(loading.index)
+    return
+  }
   audio.unlock()
   audio.play('dry')
   if (act === 'home' || act === 'chapters' || act === 'settings' || act === 'shop') {
@@ -146,22 +169,6 @@ function action(act: string) {
   if (act === 'next') start(run!.index + 1)
   const id = Number(act.split('-')[1])
   if (act.startsWith('level-') && id <= config.unlocked) start(id)
-  if (act.startsWith('select-')) {
-    choice = id
-    refresh()
-  }
-  if (act === 'buy' || act.startsWith('skin-')) {
-    const before = config.weapon
-    if (purchase(config, choice, act === 'buy' ? undefined : id)) {
-      if (before !== config.weapon && run) {
-        run.reload = 0
-        run.cooldown = 0.2
-      }
-      save()
-      audio.play('pickup')
-      refresh()
-    }
-  }
   if (act === 'mute') {
     if (config.volume) {
       oldVol = config.volume
@@ -183,7 +190,7 @@ function action(act: string) {
     else void document.documentElement.requestFullscreen().catch(() => {})
   }
 }
-$('#menu').onclick = (e) => {
+$('#transit').onclick = $('#menu').onclick = (e: MouseEvent) => {
   const b = (e.target as Element).closest('button')
   if (b?.dataset.act && !b.disabled) action(b.dataset.act)
 }
@@ -215,7 +222,7 @@ function settings(e: Event) {
 $('#menu').oninput = settings
 $('#menu').onchange = settings
 document.addEventListener('fullscreenchange', () => {
-  if (page !== 'play') refresh()
+  if (page !== 'play' && page !== 'loading') refresh()
 })
 function pause() {
   if (page === 'play') navigate('pause')
@@ -234,18 +241,13 @@ for (const trigger of ['pointerdown', 'keydown'])
     },
     { once: true }
   )
-document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement === canvas) {
-    hadLock = true
-    loose = false
-  } else if (hadLock) pause()
-})
-document.addEventListener('pointerlockerror', () => {
-  loose = page === 'play'
-})
 addEventListener('keydown', (e) => {
-  if (e.repeat) return
+  if (e.repeat || document.querySelector('#shop-confirm[open]')) return
   if (page !== 'play') {
+    if (page === 'loading') {
+      if (e.code === 'Escape') navigate('home')
+      return
+    }
     if (page === 'shop' && e.code === 'KeyB') {
       action('back')
       return
@@ -264,7 +266,7 @@ addEventListener('keydown', (e) => {
       const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
       buttons[i < 0 ? 0 : (i + (e.code === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus()
     }
-    if (e.code === 'Enter' && !(document.activeElement instanceof HTMLButtonElement))
+    if (page !== 'shop' && e.code === 'Enter' && !(document.activeElement instanceof HTMLButtonElement))
       $('#menu .primary')?.click()
     return
   }
@@ -285,7 +287,7 @@ addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('contextmenu', (e) => e.preventDefault())
 canvas.onmousedown = (e) => {
   if (page !== 'play') return
-  if (document.pointerLockElement !== canvas) capture()
+  if (!look.locked) look.capture()
   if (e.button === 0) {
     input.fire = config.weapon >= 4
     run!.shoot()
@@ -297,10 +299,7 @@ addEventListener('mouseup', (e) => {
   if (e.button === 2) input.aim = false
 })
 addEventListener('mousemove', (e) => {
-  if (page !== 'play' || !run || (!document.pointerLockElement && !loose && !e.buttons)) return
-  const s = 0.0021 * config.sensitivity * (1 - run.aim * 0.39)
-  run.yaw -= e.movementX * s
-  run.pitch = clamp(run.pitch - e.movementY * s, -1.32, 1.29)
+  if (page === 'play' && run && !paused) look.move(e, run)
 })
 canvas.onwheel = (e) => {
   if (page !== 'play') return
@@ -321,6 +320,7 @@ function loop(now: number) {
   if (page === 'shop')
     display.drawPreview($('#preview').getBoundingClientRect(), config.reduced ? 0 : now * 0.001)
   if (page !== 'play' || !run || !view) return
+  if (!paused) look.step(run, dt)
   input.side = key('KeyD') - key('KeyA')
   input.forward = key('KeyW') - key('KeyS')
   input.sprint = !!(key('ShiftLeft') || key('ShiftRight'))
@@ -329,7 +329,7 @@ function loop(now: number) {
   audio.updateVoices()
   view.update(paused ? 0 : dt)
   hud(run)
-  $('#lock-tip').hidden = !loose || run.time > 5 || run.aim > 0.05 || run.shots > 0 || !!run.boss
+  $('#lock-tip').hidden = !look.usingEdges || run.time > 5 || run.aim > 0.05 || run.shots > 0 || run.fighting
   if (import.meta.env.DEV) {
     const info = display.renderer.info
     Object.assign(window, {
@@ -355,7 +355,13 @@ function loop(now: number) {
 if (import.meta.env.DEV && location.search.includes('qa')) {
   Object.assign(window, {
     qa: {
-      start,
+      // Deterministic synchronous fixtures for stand-alone model captures.
+      // The normal menu and campaign tests always use the real loading path.
+      start: (i: number) => {
+        init()
+        view?.dispose()
+        enter(new LevelView(display, createRun(i)))
+      },
       audio,
       get events() {
         return events

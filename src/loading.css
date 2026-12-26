@@ -1,0 +1,252 @@
+body[data-page='loading'] #game {
+  display: block;
+  z-index: 1;
+}
+body[data-page='play'] #game {
+  cursor: none;
+}
+#transit {
+  --gutter: clamp(28px, 6.35vw, 180px);
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  background: #06090b;
+  isolation: isolate;
+  cursor: wait;
+}
+.passage-photo,
+.passage-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.passage-photo {
+  object-fit: cover;
+  object-position: 62% 50%;
+}
+.cinematic .passage-photo {
+  animation: sail-in 16s ease-out forwards;
+}
+.passage-shade {
+  background:
+    linear-gradient(
+      0deg,
+      #040607fa 0%,
+      #040607ba 14%,
+      #05090b44 43%,
+      transparent 67%,
+      #00030545 94%,
+      #02050877
+    ),
+    linear-gradient(80deg, #030608c9 0%, #03060885 26%, #04070814 60%, transparent);
+}
+.passage-head,
+.passage-copy,
+.passage-base {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+}
+.passage-head,
+.passage-meta,
+.passage-logo,
+.passage-stops,
+.passage-meta div,
+.passage-date,
+.passage-error {
+  display: flex;
+  align-items: center;
+}
+.passage-head,
+.passage-meta {
+  justify-content: space-between;
+}
+.passage-head {
+  top: 6.4vh;
+  text-shadow: 0 1px 12px black;
+}
+.passage-logo {
+  font:
+    400 clamp(20px, 2.7vh, 46px)/1 Anton,
+    sans-serif;
+  letter-spacing: 0.035em;
+  gap: 0.5em;
+}
+.passage-logo img {
+  width: 1.38em;
+}
+.passage-stops {
+  gap: clamp(21px, 3vw, 65px);
+  position: relative;
+}
+.passage-stops:before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: #f7f5ef66;
+}
+.passage-stops i {
+  box-shadow: 0 1px 5px #0008;
+  position: relative;
+  width: 7px;
+  height: 7px;
+  background: #a3a3a0;
+  transform: rotate(45deg);
+}
+.passage-stops .past {
+  background: #f3ece3;
+}
+.passage-stops .here {
+  background: #ff5137;
+  outline: 1px solid #ff6047;
+  outline-offset: 4px;
+}
+.passage-copy {
+  bottom: 24vh;
+  text-shadow: 1px 2px 20px #0009;
+}
+.passage-date {
+  text-shadow:
+    0 1px 5px #000,
+    0 1px 14px #000;
+  gap: 0.9em;
+  font: 500 clamp(11px, 1.52vh, 23px)/1.5 var(--mono);
+  letter-spacing: 0.075em;
+  color: #dddcd7;
+}
+.passage-date i {
+  width: 3em;
+  height: 1px;
+  background: #cbc6bd88;
+}
+.passage-date b {
+  font: 700 1.36em/1 var(--font);
+  letter-spacing: 0.17em;
+  color: #ff614b;
+}
+.passage-date span {
+  color: #aba59b;
+}
+.passage-copy h2 {
+  margin: 0.08em 0 -0.06em -0.012em;
+  padding: 0.08em 0 0.16em;
+  font-size: clamp(36px, min(8.8vw, 14.6vh), 260px);
+  line-height: 1.19;
+  letter-spacing: -0.005em;
+}
+.passage-copy p {
+  font: 500 clamp(17px, 2.55vh, 40px)/1.35 var(--font);
+  letter-spacing: 0.014em;
+  max-width: 26em;
+  text-wrap: balance;
+  color: #dfdfdb;
+  margin: 0;
+}
+.passage-base {
+  bottom: 6.3vh;
+}
+.passage-meta {
+  margin-bottom: clamp(9px, 1.45vh, 28px);
+  align-items: baseline;
+}
+.passage-meta div {
+  font: 600 clamp(14px, 1.87vh, 32px)/1 var(--font);
+  letter-spacing: 0.14em;
+  gap: 0.85em;
+  text-transform: uppercase;
+}
+.passage-meta i {
+  width: 1.2em;
+  height: 0.74em;
+  transform: skew(-22deg);
+  background: repeating-linear-gradient(to right, #ff5039 0 22%, transparent 22% 38%);
+}
+.cinematic .passage-meta i {
+  animation: embark 0.84s ease-in-out alternate infinite;
+}
+.passage-meta output {
+  font: 600 clamp(20px, 3vh, 45px)/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.025em;
+}
+.passage-track {
+  background: #f1f1ef40;
+  height: clamp(5px, 0.72vh, 12px);
+  position: relative;
+}
+.passage-track > div {
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: linear-gradient(90deg, #c43120, #fd482f 83%, #ff6449 99.45%, #ffded5);
+  box-shadow: 0 0 14px #e93e2838;
+}
+.passage-rule {
+  height: 5px;
+  margin-top: 6px;
+  background: repeating-linear-gradient(90deg, #ddd9cb5e 0 1px, transparent 1px 2%);
+  border-right: 1px solid #ddd9cb5e;
+}
+.passage-error {
+  gap: 1em;
+  flex-wrap: wrap;
+  cursor: default;
+}
+.cinematic.arrived#transit {
+  animation: disembark 0.34s ease-in forwards;
+}
+@keyframes embark {
+  to {
+    opacity: 0.36;
+  }
+}
+@keyframes sail-in {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.075);
+  }
+}
+@keyframes disembark {
+  to {
+    opacity: 0;
+  }
+}
+@media (max-height: 550px) {
+  .passage-copy {
+    bottom: 26vh;
+  }
+  .passage-base {
+    bottom: 4vh;
+  }
+  .passage-error {
+    font-size: 16px;
+    gap: 0.4em;
+  }
+}
+@media (max-width: 600px) {
+  .passage-copy h2 {
+    font-size: min(12.5vw, 13vh);
+  }
+  .passage-date {
+    gap: 0.6em;
+    letter-spacing: 0.035em;
+  }
+  .passage-stops {
+    gap: 15px;
+  }
+  .passage-head {
+    top: 5vh;
+  }
+  .passage-meta div {
+    letter-spacing: 0.07em;
+  }
+  .passage-error span {
+    width: 100%;
+  }
+}

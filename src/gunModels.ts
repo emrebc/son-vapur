@@ -406,11 +406,84 @@ function ironSight(
     b.cyl(m.dot, 0, top - 2, front + 5.1, 1.7, 0.5)
   }
 }
+type Hardware = ReturnType<typeof materials>
+
+// In the Blender export the side paddle and its cap share material batches
+// with the slide. Their X ranges are disjoint within each finish. Transfer
+// whole triangles only, preserving the imported bevels and split normals.
+function sideHandle(bolt: Assembly, handle: Assembly, m: Hardware) {
+  const split = {
+    put(surface: Mat, geo: T.BufferGeometry, x: number, y: number, z: number) {
+      const cut = surface === m.steel ? 23.6 : surface === m.dark ? 30 : Infinity
+      if (!Number.isFinite(cut)) return bolt.put(surface, geo, x, y, z)
+      const pos = geo.attributes.position
+      const slideFaces: number[] = [],
+        gripFaces: number[] = []
+      for (let i = 0; i < pos.count; i += 3) {
+        const dest = pos.getX(i) > cut ? gripFaces : slideFaces
+        dest.push(i, i + 1, i + 2)
+      }
+      // Assembly.put copies indexed input to independent triangle buffers.
+      if (slideFaces.length) bolt.put(surface, geo.setIndex(slideFaces), x, y, z)
+      if (gripFaces.length) handle.put(surface, geo.setIndex(gripFaces), x, y, z)
+    },
+  }
+  if (!ornament(split, m, 'FerrySlide', 0, 0, 0)) {
+    for (const s of [-1, 1]) bolt.box(m.edge, s * 22, 0, -98, 2, 11, 59, 0.8)
+    handle.box(m.steel, 30, -2, -82, 19, 7, 8, 1.3)
+    handle.cyl(m.dark, 40, -2, -82, 5, 9, 'x')
+  }
+  // Turned, flared grip with a worn outer lip and recessed end face.
+  const center = -81.86
+  handle.cyl(m.edge, 36.8, -2, center, 5.52, 1.03, 'x')
+  handle.cyl(m.steel, 43.56, -2, center, 6.17, 11.41, 'x', 36)
+  for (let i = 0; i < 5; i++) {
+    handle.cyl(m.dark, 39.22 + i * 1.96, -2, center, 6.43, 0.72, 'x', 36)
+  }
+  handle.cyl(m.edge, 48.76, -2, center, 6.72, 1.53, 'x', 36)
+  handle.cyl(m.steel, 49.61, -2, center, 5.59, 0.64, 'x', 36)
+  handle.cyl(m.dark, 49.95, -2, center, 3.83, 0.27, 'x', 36)
+  handle.cyl(m.black, 50.13, -2, center, 2.23, 0.19, 'x', 6)
+}
+
+function rearHandle(handle: Assembly, m: Hardware) {
+  // The saddle and both wings translate with the spine. Leave clearance
+  // over the cheek pad as the grip passes the back of the upper receiver.
+  if (!ornament(handle, m, 'Bridge', 0, 16, 43, 1.06, 1.08)) {
+    handle.box(m.dark, 0, 16, 43, 65, 9, 16, 2)
+    handle.box(m.steel, 0, 17, 49, 33, 5, 8, 2)
+  }
+  handle.box(m.steel, 0, 15.95, -8, 12.8, 7.13, 94, 1.32)
+  handle.box(m.dark, 0, 19.24, -7, 7.11, 1.39, 89.17, 0.55)
+  for (const s of [-1, 1]) {
+    handle.box(m.edge, s * 5.34, 19.31, -7, 1.07, 0.61, 89.4, 0.24)
+    const x = s < 0 ? -34 : 32
+    handle.box(m.steel, x, 16.36, 42.78, 8.65, 10.83, 16.13, 1.74, 0, -s * 0.18)
+    for (let i = 0; i < 5; i++)
+      handle.box(
+        m.dark,
+        x + (i - 2) * 1.41,
+        16.34,
+        50.87 + s * (i - 2) * 0.24,
+        0.87,
+        8.22,
+        1.04,
+        0.37,
+        0,
+        -s * 0.18
+      )
+    handle.cyl(m.dark, x, 21.65, 42.52, 2.35, 0.8, 'y')
+    handle.cyl(m.edge, x, 22.08, 42.52, 1.49, 0.33, 'y')
+    handle.cyl(m.black, x, 22.3, 42.52, 0.83, 0.16, 'y', 6)
+  }
+}
+
 export function assemble(id: number, skin: number, held: boolean) {
   const body = new Assembly(),
     bolt = new Assembly(),
     mag = new Assembly(),
-    strut = new Assembly()
+    strut = new Assembly(),
+    mechanism = new Assembly()
   const root = new T.Group()
   root.name = weapons[id].name
   root.scale.setScalar(0.001)
@@ -836,19 +909,39 @@ export function assemble(id: number, skin: number, held: boolean) {
     body.cyl(m.black, 0, 0, z, 7, 2)
     body.box(m.paint, 0, 14, (z - 76) / 2, 16, 6, -z - 76, 1.4)
     for (let i = 0; i < 10; i++) body.box(m.dark, 0, 14, z + 19 + i * 13, 16.5, 4, 9)
-    if (!ornament(body, { ...m, edge: m.brass! }, 'Spur', 0, 8.38, -7, 1.05, 0.996)) {
-      body.panel(
+    // Keep the crest local to the pin. Both Blender and fallback geometry
+    // rotate as one piece, including the short neck below the thumb pad.
+    if (!ornament(mechanism, { ...m, edge: m.brass! }, 'Spur', 0, 16.38, -24, 1.05, 0.996)) {
+      mechanism.panel(
         m.steel,
         9,
         [
-          [12, -1],
-          [23, 19],
-          [40, 17],
-          [32, 12],
-          [23, -10],
+          [-4, 4],
+          [7, 24],
+          [20, 23],
+          [16, 19],
+          [5, 0],
         ],
-        2
+        1.4
       )
+    }
+    mechanism.cyl(m.steel, 0, 0, 0, 5.9, 9, 'x')
+    mechanism.panel(
+      m.steel,
+      7.18,
+      [
+        [-3, 0],
+        [-2, 6],
+        [4, 8],
+        [8, 6],
+        [5, -2],
+      ],
+      0.78
+    )
+    for (const s of [-1, 1]) {
+      body.cyl(m.dark, s * 15.48, -8, 17, 3.91, 1.18, 'x')
+      body.cyl(m.edge, s * 16.12, -8, 17, 2.91, 0.38, 'x')
+      body.cyl(m.black, s * 16.34, -8, 17, 1.58, 0.24, 'x', 6)
     }
     for (let i = 0; i < 6; i++) {
       const a = (i * pi) / 3
@@ -894,7 +987,8 @@ export function assemble(id: number, skin: number, held: boolean) {
       body.box(coat, 0, -16, -62, 40, 55, 200, 6)
       body.box(m.steel, 0, -37, -117, 45, ak ? 32 : 51, 82, 4)
     }
-    if (!ornament(bolt, m, ak ? 'FerrySlide' : 'BastionSlide', 0, 0, 0))
+    if (ak) sideHandle(bolt, mechanism, m)
+    else if (!ornament(bolt, m, 'BastionSlide', 0, 0, 0))
       for (const s of [-1, 1]) bolt.box(m.edge, s * 22, 0, -98, 2, 11, 59, 0.8)
     body.cyl(m.steel, 0, 0, -72, ak ? 17.8 : 19.4, 225, 'z', 32)
     for (const s of [-1, 1]) {
@@ -907,10 +1001,13 @@ export function assemble(id: number, skin: number, held: boolean) {
       )
     }
     // Camera-facing receiver, rear sight windage drum and sling swivel.
-    if (!ornament(body, m, 'Bridge', 0, 13, 43)) {
-      body.box(m.dark, 0, 13, 43, 63, 9, 16, 2)
-      body.box(m.steel, 0, 15, 49, 33, 5, 8, 2)
-    }
+    if (ak) {
+      // Rounded cover at the back of the stamped receiver. The only
+      // charging grip on this variant is the one on the right flank.
+      body.box(m.dark, 0, 12, 45.41, 32, 14, 9.11, 4.13)
+      body.box(m.steel, 0, 13.8, 49.22, 19.45, 8.34, 5.97, 2.31)
+      for (let i = 0; i < 3; i++) body.box(m.dark, 0, 11.76 + i * 1.92, 52.15, 13.4, 0.86, 0.63, 0.29)
+    } else rearHandle(mechanism, m)
     body.box(m.black, 0, -14, 42, 42, 52, 6, 2)
     body.cyl(m.dark, 0, -12, 49, 22, 11)
     for (let i = 0; i < 18; i++) {
@@ -922,7 +1019,7 @@ export function assemble(id: number, skin: number, held: boolean) {
         body.cyl(m.dark, side * 16, 38, 4, 9, 9, 'x')
         body.cyl(m.steel, side * 21, 38, 4, 6, 2, 'x')
         body.box(m.black, side * 22, 38, 4, 0.8, 2, 9, 0, 0.6)
-        body.cyl(m.black, side * 25, 13, 51, 3, 0.8)
+        if (!ak) mechanism.cyl(m.black, side * 25, 16, 51, 3, 0.8)
       }
       body.cyl(m.steel, 0, 38, 17, 7, 6)
       body.cyl(m.dark, 0, 38, 20, 5, 2, 'z', 6)
@@ -950,6 +1047,43 @@ export function assemble(id: number, skin: number, held: boolean) {
       }
       cap.computeVertexNormals()
       body.put(stock, cap, 0, 0, 0)
+      if (held) {
+        // The shortened stock can rotate completely inside the FPS
+        // frustum. Trace its actual last ring so even a grazing view
+        // sees a closed rubber heel instead of the hollow timber mesh.
+        const heel = new T.Shape()
+        const center = 1.5 - 0.157 * (273 - 48) - 40.7
+        for (let i = 0; i < 32; i++) {
+          const j = position.count - 33 + i
+          const x = position.getX(j)
+          const y = position.getY(j)
+          if (i === 0) heel.moveTo(x, y)
+          else heel.lineTo(x, y)
+        }
+        heel.closePath()
+        const layer = (mat: Mat, z: number, depth: number, bevel: number) => {
+          const g = new T.ExtrudeGeometry(heel, {
+            depth,
+            bevelEnabled: true,
+            bevelSize: bevel,
+            bevelThickness: bevel,
+            bevelSegments: 3,
+          })
+          const uv = g.attributes.uv
+          for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 78, uv.getY(i) / 78)
+          body.put(mat, g, 0, 0, z)
+        }
+        layer(m.steel, 271.6, 1.87, 1.25)
+        layer(m.rubber, 275.4, 7.8, 1.86)
+        for (let i = -2; i <= 2; i++)
+          body.box(m.dark, 0, center + i * 8, 285.45, 36.5 - Math.abs(i) * 2.5, 4.4, 2.2, 1.07)
+        for (const s of [-1, 1]) {
+          const y = center + s * 28.3
+          body.cyl(m.black, 0, y, 285.19, 5.38, 0.81)
+          body.cyl(m.steel, 0, y, 285.56, 4.06, 0.68)
+          body.cyl(m.dark, 0, y, 285.98, 2.56, 0.19, 'z', 6)
+        }
+      }
       // Recessed strap, collar and turned fastener.
       body.box(m.dark, 0, -15.47, 52, 38.8, 38.8, 8.51, 4)
       body.box(m.steel, 0, -15.47, 54.5, 39.4, 39.4, 1.8, 0.71)
@@ -1312,7 +1446,7 @@ export function assemble(id: number, skin: number, held: boolean) {
   const fittings = m.steel.clone()
   fittings.color.set(0xffffff)
   fittings.vertexColors = true
-  for (const piece of [body, bolt, mag, strut]) {
+  for (const piece of [body, bolt, mag, strut, mechanism]) {
     piece.polish(m.paint)
     piece.tintGroup([m.steel, m.edge], fittings)
   }
@@ -1322,7 +1456,10 @@ export function assemble(id: number, skin: number, held: boolean) {
   const yoke = rev ? strut.bake(root, 'carrier') : null
   if (yoke) yoke.visible = false
   const magazine = mag.bake(root, 'magazine')
-  return { root, action, magazine, z, sight, yoke }
+  const hammer = rev ? mechanism.bake(root, 'hammer') : undefined
+  hammer?.position.set(0, -8, 17)
+  const chargingHandle = rifle ? mechanism.bake(root, 'chargingHandle') : undefined
+  return { root, action, magazine, z, sight, yoke, hammer, chargingHandle }
 }
 export function gunModel(id: number, skin: number) {
   const { root } = assemble(id, skin, false)

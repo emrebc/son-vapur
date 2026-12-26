@@ -348,13 +348,13 @@ export class World {
   private weather: T.ShaderMaterial
   private lights: { point: T.PointLight; glow: T.Sprite }[] = []
   private candidates: { lamp: Lamp; score: number }[] = []
-  constructor(scene: T.Scene, run: Run) {
+  constructor(scene: T.Scene, run: Run, manager?: T.LoadingManager) {
     const index = run.index,
       vault = index === 3,
       port = index === 4,
       inside = index === 2 || vault,
       day = index === 1
-    const k = (this.kit = new Kit(scene, index, run.profile.quality))
+    const k = (this.kit = new Kit(scene, index, run.profile.quality, manager))
     scene.background = new T.Color(inside ? 0x071817 : day ? 0xf1bd8f : 0x183849)
     scene.fog = new T.FogExp2(
       vault ? 0x102723 : port ? 0x9babaf : inside ? 0x0a1e20 : day ? 0xffb689 : 0x204455,
@@ -372,6 +372,34 @@ export class World {
       day || port ? 0xffad5d : 0xb2d7ef,
       inside ? 0.142 : day ? 3.26 : port ? 2.162 : 0.72
     ))
+    if (!day && !port) {
+      // A permanent pool of light at the gate makes the waiting silhouettes
+      // readable from the approach even when nearby street lamps take priority.
+      const beam = new T.PointLight(
+        vault ? 0xffb667 : inside ? 0x89faff : 0xffba77,
+        vault ? 86 : inside ? 59 : 31,
+        10,
+        1.8
+      )
+      beam.position.set(run.map.arena.x - 1.6, inside && !vault ? 3.18 : 4.18, run.map.arena.z + 0.08)
+      scene.add(beam)
+      // The illuminated mist is behind the waiting group, so depth testing
+      // keeps their contours dark and the route to the door legible.
+      const mist = new T.Mesh(
+        new T.PlaneGeometry(inside ? 12 : 10, inside ? 6 : 5),
+        new T.MeshBasicMaterial({
+          color: vault ? 0xffac65 : inside ? 0x90e9ed : 0xff9167,
+          map: k.glowMap,
+          blending: T.AdditiveBlending,
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+          opacity: vault ? 0.35 : inside ? 0.23 : 0.12,
+        })
+      )
+      mist.position.set(run.map.arena.x, 1.65, run.map.exit.z + 0.53)
+      scene.add(mist)
+    }
     sun.castShadow = day || port
     sun.shadow.mapSize.setScalar(run.profile.quality === 2 ? 2048 : 1024)
     Object.assign(sun.shadow.camera, { near: 0.5, far: 80, left: -22, right: 22, top: 22, bottom: -22 })

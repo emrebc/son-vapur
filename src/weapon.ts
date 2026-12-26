@@ -3,6 +3,7 @@ import { assemble, Assembly } from './gunModels'
 import { hands } from './hands'
 import type { Run } from './game'
 import { clamp } from './map'
+import { reloadTiming as timing } from './reload'
 import { createSeededRandom } from './random'
 export { gunModel } from './gunModels'
 
@@ -113,6 +114,9 @@ export class ViewModel {
   private elapsed = 1
   private equip = 1
   private palm = new T.Vector3()
+  private grip = new T.Vector3()
+  private wrist = new T.Quaternion()
+  private graspAngles = new T.Euler()
   private roll = 0
   private recoil = 0
   private lastYaw = 0
@@ -184,11 +188,20 @@ export class ViewModel {
       (0.68 + 0.32 * ease(shot, 0, 0.032)) * (1 - ease(shot, 0.035, 0.187)) -
       0.075 * ease(shot, 0.105, 0.18) * (1 - ease(shot, 0.18, 0.28))
     const impulse = kick * (1 - aim * 0.48) * (reduced ? 0.15 : 1)
-    const load = run.reload > 0 ? 1 - run.reload / run.gun.reload : 0
-    const reload = rifle ? 0 : ease(load, 0, 0.2) * (1 - ease(load, 0.76, 1)),
+    const load = run.reloadPhase
+    const exchange = load * 1.19
+    const reload = rifle ? 0 : ease(load, 0, 0.17) * (1 - ease(load, 0.881, 1)),
       raise = 1 - ease(this.equip, 0, 1)
-    const transfer = ease(load, 0.15, 0.38) * (1 - ease(load, 0.49, 0.66))
-    const rack = ease(load, 0.68, 0.77) * (1 - ease(load, 0.77, 0.85))
+    const transfer = ease(exchange, 0.15, 0.38) * (1 - ease(exchange, 0.49, 0.66))
+    const reach = ease(load, 0.557, timing.grip) * (1 - ease(load, rev ? 0.86 : timing.release, 0.993))
+    const pull = ease(load, timing.pull, timing.back)
+    const latch = 1 - ease(load, timing.release, timing.slam)
+    const rack = pull * latch
+    const lock = ease(load, timing.slam - 0.016, timing.slam) * (1 - ease(load, timing.slam, 0.94))
+    const handleTravel = id === 4 ? 68 : id === 5 ? 56 : id === 3 ? 44 : 39
+    const slideHold = !rifle && !rev && !run.rounds && load < timing.slam ? 21 : 0
+    const draw = slideHold + (handleTravel - slideHold) * pull
+    const cock = rev ? (run.cocked && !load ? 1 : ease(load, 0.711, timing.hammer)) : 0
     const shift = (-0.043 * reload + 0.11 * raise) * (reduced ? 0.38 : 1)
     const walk = run.moving * motion * hip
     const sx = Math.sin(run.bob) * walk,
@@ -230,17 +243,20 @@ export class ViewModel {
     )
     const slide = (0.7 + 0.3 * ease(shot, 0, 0.025)) * (1 - ease(shot, 0.025, 0.088))
     if (rev) {
-      const swing = ease(load, 0.14, 0.29) * (1 - ease(load, 0.69, 0.84))
+      const swing = ease(load, 0.12, 0.25) * (1 - ease(load, 0.48, timing.closeDrum))
       action.position.x = -41 * swing
       const yoke = this.held.yoke
       if (yoke) {
         yoke.visible = swing > 0.14
         yoke.scale.x = Math.max(0.14, swing)
       }
-      action.rotation.z = (-(run.shots - 1 + ease(shot, 0, 0.11)) * Math.PI) / 3 + load * Math.PI * 4
+      action.rotation.z =
+        (-(run.shots - 1 + ease(shot, 0, 0.11)) * Math.PI) / 3 + ease(load, 0.18, 0.527) * Math.PI * 4
+      if (this.held.hammer) this.held.hammer.rotation.x = cock * 0.6
     } else {
-      action.position.z =
-        (rifle ? 41 : 27) * Math.max(slide, rack, !rifle && !run.rounds && load < 0.76 ? 1 : 0)
+      action.position.z = Math.max((rifle ? 41 : 27) * slide, draw * latch)
+      if (this.held.chargingHandle)
+        this.held.chargingHandle.position.z = id === 5 ? action.position.z : handleTravel * rack
       if (!rifle) magazine.position.set(-20 * transfer, -149 * transfer, 34 * transfer)
     }
     if (rifle) {
@@ -248,12 +264,12 @@ export class ViewModel {
       // a clear centre. During the middle beat the spent magazine leaves
       // the lower edge before the fresh one arrives from the left.
       const ak = id === 5
-      const ready = ease(load, 0, 0.222) * (1 - ease(load, 0.739, 1))
-      const grasp = ease(load, 0.013, 0.192) * (1 - ease(load, 0.691, 0.945))
-      const out = ease(load, 0.193, 0.351) * (1 - ease(load, 0.515, 0.644))
-      const swap = ease(load, 0.334, 0.417) * (1 - ease(load, 0.446, 0.531))
-      const seat = ease(load, 0.626, 0.653) * (1 - ease(load, 0.653, 0.702))
-      const fresh = ease(load, 0.38, 0.48)
+      const ready = ease(load, 0, 0.186) * (1 - ease(load, 0.854, 1))
+      const grasp = ease(exchange, 0.013, 0.192) * (1 - ease(exchange, 0.691, 0.945))
+      const out = ease(exchange, 0.193, 0.351) * (1 - ease(exchange, 0.515, 0.644))
+      const swap = ease(exchange, 0.334, 0.417) * (1 - ease(exchange, 0.446, 0.531))
+      const seat = ease(exchange, 0.626, 0.653) * (1 - ease(exchange, 0.653, 0.702))
+      const fresh = ease(exchange, 0.38, 0.48)
       const dip = out * (72 + 16 * fresh) + 148 * swap
       const brace = ready * (reduced ? 0.68 : 1)
       root.position.x += 0.013 * ready * side + 0.006 * seat
@@ -262,6 +278,13 @@ export class ViewModel {
       root.rotation.x += -0.057 * ready - 0.035 * seat + 0.033 * rack
       root.rotation.y += 0.404 * brace - 0.025 * out
       root.rotation.z -= (reduced ? 0.683 : 0.82) * ready + 0.058 * out
+      const expose = ease(load, 0.538, 0.703) * (1 - ease(load, 0.888, 0.99))
+      root.rotation.y += (ak ? -0.99 : -0.148) * expose
+      root.rotation.z += (ak ? 1.82 : 0.561) * expose
+      root.position.x -= (ak ? 0.228 : 0.077) * expose
+      root.position.y += (ak ? -0.021 : -0.02) * expose
+      root.position.z -= (ak ? 0.025 : 0.032) * expose
+      root.rotation.x += (ak ? 0.207 : 0.009) * expose
       magazine.position.set(-13 * out + 72 * swap, -dip, -8 * out + 36 * swap - 26 * fresh * out)
       magazine.rotation.x = (ak ? 0.147 : 0.036) * out - 0.095 * swap
       // Position the palm (not the wrist) relative to the magazine.
@@ -281,10 +304,53 @@ export class ViewModel {
     } else {
       left.position.set(
         -transfer * 37 - 6 * reload,
-        -117 * transfer - 59 * reload + 82 * rack,
+        -117 * transfer - 59 * reload,
         15 * reload + 49 * transfer
       )
-      left.rotation.z = reload * 0.24
+      left.rotation.set(0, 0, reload * 0.24)
+      root.rotation.z -= 0.789 * reach
+      root.rotation.y += 0.187 * reach
+      root.position.x -= 0.029 * reach
+      root.position.z -= 0.045 * reach
+    }
+
+    if (rifle) this.held.curl(ease(load, 0.62, 0.708) * (1 - ease(load, 0.83, 0.928)))
+    if (reach > 0) {
+      // Blend in palm space: the exported glove pivots are at the receiver,
+      // so rotating them directly would sweep the forearm through the gun.
+      const palm = this.palm.set(rifle ? -45 : -32, rifle ? -8 : -78, rifle ? -265 : -1)
+      const base = this.grip.copy(palm).applyQuaternion(left.quaternion).add(left.position)
+      const arc = 4 * reach * (1 - reach)
+      const away = ease(load, timing.release, timing.clear)
+      const carried = draw * (1 - away)
+      const angles = this.graspAngles
+      if (id === 5) {
+        angles.set(-0.08, 0.07, -1.365, 'ZXY')
+        base.lerp(palm.set(32, 75, -79 + carried), reach)
+        base.y += arc * 72
+        base.x -= arc * 94
+      } else if (id === 4) {
+        angles.set(1.24, 0.24, 0.64, 'ZXY')
+        base.lerp(palm.set(-93, -28, 52 + carried), reach)
+        base.x -= arc * 49
+        base.z += arc * 27
+      } else if (rev) {
+        angles.set(0.977, -0.22, -0.21, 'XYZ')
+        base.lerp(palm.set(-48, -17 - 13 * cock, 51 + 13 * cock), reach)
+        base.x -= arc * 42
+      } else {
+        angles.set(0.95, -0.19, -0.28, 'XYZ')
+        base.lerp(palm.set(id === 3 ? -43 : -41, -24, 11 + carried), reach)
+        base.x -= arc * 54
+      }
+      left.quaternion.slerp(this.wrist.setFromEuler(angles), reach)
+      palm.set(rifle ? -45 : -32, rifle ? -8 : -78, rifle ? -265 : -1)
+      left.position.copy(base).sub(palm.applyQuaternion(left.quaternion))
+      // A short counter-push on release contrasts with the slower pull.
+      const force = reduced ? 0.32 : 1
+      root.position.z += (-0.016 * rack + 0.009 * lock) * force
+      root.rotation.x += (0.047 * rack - 0.038 * lock) * force
+      root.rotation.y += 0.015 * lock * force
     }
 
     // Eject the case into camera space, leaving it independent of recoil.

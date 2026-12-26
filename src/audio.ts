@@ -1,6 +1,8 @@
 import type { Sound, VoicePosition } from './game'
-import { type Save, weapons } from './data'
+import type { Save } from './data'
+import { actionSound } from './actionSounds'
 import { makeRoom } from './acoustics'
+import { Footsteps, surfaces } from './footsteps'
 import { accents, type Accent } from './accents'
 const shots = ['p20', 'revolver', 'glock', 'deagle', 'm4', 'ak47']
 const voices = {
@@ -24,21 +26,41 @@ const gains: Record<Accent, number> = {
   foghorn: 0.36,
 }
 const landscapes = ['karakoy', 'pier', 'clinic', 'cistern', 'pier']
-const steps = ['stone', 'stone', 'boots', 'water', 'wood']
-const stepOffsets: Record<string, number[]> = {
-  stone: [0.245, 1.16, 2],
-  boots: [0.745, 1.53, 2.38],
-  water: [0, 0.68, 1.45, 2.16],
-  wood: [0.1, 1.93],
-}
+const clipNames = Array.from(
+  new Set([
+    ...shots,
+    ...Object.keys(voices),
+    'magazine',
+    'action',
+    ...surfaces.map((surface) => surface.bank),
+    ...landscapes,
+    ...accents,
+  ])
+)
+type Progress = (done: number, total: number) => void
 export class AudioBus {
+  private settled = 0
+  private loading?: Promise<void>
+  private listeners = new Set<Progress>()
+  async preload(notify?: Progress) {
+    this.unlock()
+    if (notify) {
+      notify(this.settled, clipNames.length)
+      this.listeners.add(notify)
+    }
+    try {
+      await this.loading
+    } finally {
+      if (notify) this.listeners.delete(notify)
+    }
+  }
   private ctx?: AudioContext
   private main?: GainNode
   private clips = new Map<string, AudioBuffer>()
   private bed?: AudioBufferSourceNode
   private noise?: AudioBuffer
   private chapter = -1
-  private stride = 0
+  private footsteps = new Footsteps()
   private space?: ConvolverNode
   private active = new Set<AudioBufferSourceNode>()
   private tracking = new Map<AudioBufferSourceNode, (t: number) => void>()
@@ -81,23 +103,23 @@ export class AudioBus {
       this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate)
       const data = this.noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-      for (const name of new Set([
-        ...shots,
-        ...Object.keys(voices),
-        'magazine',
-        ...steps,
-        ...landscapes,
-        ...accents,
-      ])) {
-        fetch('./' + name + '.mp3')
-          .then((r) => r.arrayBuffer())
-          .then((d) => c.decodeAudioData(d))
-          .then((b) => {
-            this.clips.set(name, b)
+      this.loading = Promise.all(
+        clipNames.map(async (name) => {
+          try {
+            const response = await fetch('./' + name + '.mp3')
+            if (!response.ok) throw new Error(String(response.status))
+            const clip = await c.decodeAudioData(await response.arrayBuffer())
+            this.clips.set(name, clip)
             if (name === landscapes[this.chapter]) this.ambient(this.chapter)
-          })
-          .catch(() => console.warn('Ses yüklenemedi', name))
-      }
+          } catch {
+            console.warn('Ses yüklenemedi', name)
+          } finally {
+            // Optional audio failures cannot strand the loading screen.
+            this.settled++
+            for (const notify of this.listeners) notify(this.settled, clipNames.length)
+          }
+        })
+      ).then(() => {})
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume()
     this.sync()
@@ -138,7 +160,7 @@ export class AudioBus {
     offset = 0,
     duration?: number,
     pan = 0,
-    wet = false,
+    wet: boolean | number = false,
     track?: VoicePosition
   ) {
     const c = this.ctx,
@@ -168,7 +190,13 @@ export class AudioBus {
       src.connect(filter).connect(g)
     } else src.connect(g)
     g.connect(spatial).connect(this.main!)
-    if (wet && this.space) spatial.connect(this.space)
+    if (wet && this.space) {
+      if (typeof wet === 'number') {
+        const send = c.createGain()
+        send.gain.value = wet
+        spatial.connect(send).connect(this.space)
+      } else spatial.connect(this.space)
+    }
     this.active.add(src)
     src.onended = () => {
       this.active.delete(src)
@@ -263,27 +291,23 @@ export class AudioBus {
         this.tone(87, 0.65, 0.39)
         this.tone(350, 0.7, 0.34, 0, true)
         break
-      case 'reload': {
-        const secs = weapons[this.config.weapon].reload
-        this.sample('magazine', 0.61, 1.2 / secs)
-        for (const t of [0, 0.16, 0.6, 0.77]) {
-          this.tone(2400, 0.23, 0.14, t * secs, true)
-          this.tone(460, 0.07, 0.058, t * secs)
-        }
+      case 'remove':
+        this.sample('magazine', 0.58, 1.02, 0.295, 0.106, -0.06, 0.1)
+        break
+      case 'seat':
+      case 'reload':
+        this.sample('magazine', 0.52, 0.96, 0.404, 0.18, -0.04, 0.14)
+        break
+      case 'pull':
+      case 'release': {
+        const s = actionSound(this.config.weapon, name)
+        this.sample('action', s.volume, s.rate, s.offset, s.duration, s.pan, s.send)
         break
       }
       case 'step': {
-        const sample = steps[this.chapter] || 'stone',
-          offsets = stepOffsets[sample]
-        this.sample(
-          sample,
-          [2.3, 2.2, 3.1, 1.3, 1.2][this.chapter],
-          0.96 * v,
-          offsets[this.stride++ % offsets.length],
-          0.46,
-          this.stride % 2 ? 0.15 : -0.15
-        )
-        this.tone(144 * v, 0.058, 0.11)
+        if (this.chapter < 0) return
+        const step = this.footsteps.next(this.chapter, pan, level)
+        this.sample(step.bank, step.volume, step.rate, step.offset, step.duration, step.pan, step.send)
         break
       }
       case 'win':

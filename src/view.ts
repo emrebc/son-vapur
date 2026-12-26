@@ -36,6 +36,12 @@ export class Display {
   model?: T.Group
   private inspection?: { pitch: number; yaw: number }
   private specimen = -1
+  private finish = -1
+  pinnedFinish?: number
+  private magnification = 1
+  private panOffset = new T.Vector2()
+  private bounds = new T.Box3()
+  private extent = new T.Vector3()
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({
       canvas,
@@ -73,12 +79,27 @@ export class Display {
     }
     this.model.rotation.set(this.inspection.pitch, this.inspection.yaw, 0, 'XYZ')
   }
-  resetInspection() {
+  resetInspection(clearFinish = true) {
+    if (clearFinish) this.pinnedFinish = undefined
     this.inspection = undefined
+    this.magnification = 1
+    this.panOffset.set(0, 0)
+  }
+  movePreview(dx: number, dy: number) {
+    const range = Math.max(0, (this.magnification - 1) / 2)
+    this.panOffset.x = T.MathUtils.clamp(this.panOffset.x + dx, -range, range)
+    this.panOffset.y = T.MathUtils.clamp(this.panOffset.y + dy, -range, range)
+  }
+  zoomPreview(delta: number) {
+    this.magnification = T.MathUtils.clamp(this.magnification + delta, 0.8, 2.5)
+    this.movePreview(0, 0)
+    return Math.round(this.magnification * 100)
   }
   preview(weapon: number, skin: number) {
+    if (this.specimen === weapon && this.finish === skin && this.model) return
     if (weapon !== this.specimen) this.resetInspection()
     this.specimen = weapon
+    this.finish = skin
     if (this.model) {
       this.shop.remove(this.model)
       disposeGroup(this.model)
@@ -91,18 +112,30 @@ export class Display {
       m = this.model
     if (!m || !rect.width || !rect.height) return
     if (this.inspection) m.rotation.set(this.inspection.pitch, this.inspection.yaw, 0)
-    else m.rotation.set(0.13, 1.23 + Math.sin(t * 0.58) * 0.17, 0.045)
+    else m.rotation.set(0.15, 1.3 + Math.sin(t * 0.48) * 0.13, -0.045)
+    // Set the camera from a stable viewing box. Zoom changes only the lens,
+    // keeping the closest end of a long weapon in front of the near plane.
+    const size = this.bounds.setFromObject(m).getSize(this.extent)
     this.cam.aspect = rect.width / rect.height
-    this.cam.updateProjectionMatrix()
-    const size = new T.Box3().setFromObject(m).getSize(new T.Vector3())
-    this.cam.position.z =
-      Math.max(size.x / this.cam.aspect, size.y) * (this.inspection ? 2.04 : 2.23) +
-      size.z * (this.inspection ? 0.61 : 0.42)
+    this.cam.zoom = this.magnification
+    this.cam.position.z = Math.max(size.x / this.cam.aspect, size.y) * 1.93 + size.z * 0.49
+    this.cam.setViewOffset(
+      rect.width,
+      rect.height,
+      -this.panOffset.x * rect.width,
+      -this.panOffset.y * rect.height,
+      rect.width,
+      rect.height
+    )
     r.info.reset()
     r.setClearColor(0, 0)
     r.clear()
-    r.setViewport(rect.left, innerHeight - rect.bottom, rect.width, rect.height)
+    const bottom = innerHeight - rect.bottom
+    r.setViewport(rect.left, bottom, rect.width, rect.height)
+    r.setScissor(rect.left, bottom, rect.width, rect.height)
+    r.setScissorTest(true)
     r.render(this.shop, this.cam)
+    r.setScissorTest(false)
     r.setViewport(0, 0, innerWidth, innerHeight)
   }
 }
@@ -122,8 +155,33 @@ function label(text: string, color: string) {
   map.colorSpace = T.SRGBColorSpace
   return new T.MeshBasicMaterial({ map, toneMapped: false })
 }
+type Layout = { scene: T.Scene; world: World; infected: Infected }
 export class LevelView {
-  scene = new T.Scene()
+  // Build the expensive parts on separate frames so the loading UI can
+  // paint between city generation and baking the character meshes.
+  static async prepare(
+    display: Display,
+    run: Run,
+    manager: T.LoadingManager,
+    report: (stage: 'world' | 'actors') => Promise<void>
+  ) {
+    const scene = new T.Scene()
+    scene.environment = display.env
+    const world = new World(scene, run, manager)
+    let infected: Infected | undefined
+    try {
+      await report('world')
+      infected = new Infected(scene, run, manager)
+      await report('actors')
+      return new LevelView(display, run, { scene, world, infected })
+    } catch (error) {
+      infected?.dispose()
+      world.dispose()
+      disposeGroup(scene)
+      throw error
+    }
+  }
+  scene: T.Scene
   camera = new T.PerspectiveCamera(72, 1, 0.042, 145)
   hands = new T.Scene()
   lens = new T.PerspectiveCamera()
@@ -146,15 +204,17 @@ export class LevelView {
   bursts: { part: T.Mesh; dir: T.Vector3; life: number; size: number }[] = []
   constructor(
     public display: Display,
-    public run: Run
+    public run: Run,
+    prepared?: Layout
   ) {
+    this.scene = prepared?.scene ?? new T.Scene()
     this.scene.environment = this.hands.environment = display.env
-    this.scene.environmentIntensity = 0.24
+    if (!prepared) this.scene.environmentIntensity = 0.24
     this.hands.environmentIntensity = 0.85
     this.film = new Film(display.renderer)
-    this.world = new World(this.scene, run)
+    this.world = prepared?.world ?? new World(this.scene, run)
     this.scene.add(this.camera)
-    this.infected = new Infected(this.scene, run)
+    this.infected = prepared?.infected ?? new Infected(this.scene, run)
     this.weapon = new ViewModel(this.hands, this.lens, run)
     this.camera.add(this.torch, this.torch.target, this.fire)
     this.torch.position.set(0.15, -0.12, -0.16)

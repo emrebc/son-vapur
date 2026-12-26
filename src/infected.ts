@@ -273,7 +273,7 @@ function walkCycle(a: Rig, e: Enemy, dt: number, side: number) {
   const [span, arc, stance, limp, sway] = gaitTable[e.boss ? 4 : e.type]
   const scale = e.scale,
     yaw = a.root.rotation.y
-  const stride = (span + 0.034 * Math.sin(e.id * 8.02)) * (e.rush > 0 ? 1.16 : 1)
+  const stride = (span + 0.034 * Math.sin(e.id * 8.02)) * (e.rush > 0 ? 1.16 : 1 + 0.09 * e.burst)
   const dx = (e.x - a.x) / scale,
     dz = (e.z - a.z) / scale
   const moved = Math.hypot(dx, dz)
@@ -342,7 +342,7 @@ function walkCycle(a: Rig, e: Enemy, dt: number, side: number) {
       foot.x = foot.fromX + (tx - foot.fromX) * k
       foot.z = foot.fromZ + (tz - foot.fromZ) * k
       foot.yaw = foot.fromYaw + wrap(desiredYaw - foot.fromYaw) * k
-      foot.lift = arc * climb * (weak ? 1 - 2.61 * limp : 1)
+      foot.lift = arc * (1 + 0.22 * e.burst) * climb * (weak ? 1 - 2.61 * limp : 1)
       foot.pitch = (0.21 + 0.21 * (e.type === 1 ? 1 : 0)) * Math.sin(u * cycle) * climb
       foot.planted = landed
     } else if (weak) loaded = Math.sin((Math.PI * t) / plant) * limp * pace
@@ -435,7 +435,7 @@ function groundContact() {
 export class Infected {
   private readonly models = new Map<number, Model>()
   private readonly actors = new Map<Enemy, Rig>()
-  private readonly fabric = wornFabric()
+  private readonly fabric: ReturnType<typeof wornFabric>
   private readonly skin = infectedSkin()
   private readonly hair = infectedHair()
   private readonly wisps = fineHair()
@@ -451,8 +451,10 @@ export class Infected {
   private readonly stamp = new T.Object3D()
   constructor(
     private scene: T.Scene,
-    run: Run
+    run: Run,
+    manager?: T.LoadingManager
   ) {
+    this.fabric = wornFabric(manager)
     this.contacts.frustumCulled = false
     this.contacts.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.contacts)
@@ -487,7 +489,7 @@ export class Infected {
       }
     for (const e of run.enemies) {
       const d = dist(run.player, e)
-      if (d > 37 && !this.actors.has(e)) continue
+      if (d > 37 && !e.boss && !run.escorts.includes(e) && !this.actors.has(e)) continue
       const actor = this.actors.get(e) ?? this.add(e, run.index)
       const { root, pelvis, spine, head, face, eyes, jaw, farFace, farEyes, veins, limbs, shade } = actor
       root.visible = d < 37 && e.dead < 2.94
@@ -553,7 +555,8 @@ export class Infected {
       const close = saturate((d / e.scale - 0.79) * 2.56)
       const sprint = e.type === 1 && !e.boss
       const base = e.boss ? [0.269, 0.322, 0.202, 0.249, 0.143][run.index] : sprint ? 0.29 : 0.211
-      const hunch = base + breath * 0.032 + 0.038 * idlePhase + 0.034 * (e.id % 3) + 0.074 * weight
+      const hunch =
+        base + e.burst * 0.12 + breath * 0.032 + 0.038 * idlePhase + 0.034 * (e.id % 3) + 0.074 * weight
       const lunge = contact * (0.089 + 0.162 * close) + across * 0.15 - gather * 0.141
       const tip = fall * (Math.PI / 2) + buckle * (actor.skullHit ? 0.221 : -0.137)
       const standing =

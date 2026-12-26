@@ -43,8 +43,8 @@ test('Real browser controls, theme, focus, hit feedback, reload, pause, purchase
   await expect.poll(() => page.evaluate(() => window.qa.audio.soundtrack)).toBeTruthy()
   await button(page, 'back').click()
   await button(page, 'start').click()
-  await expect(play(page)).toBeVisible()
-  await page.waitForFunction(() => window.qa.audio.loaded.length === 31)
+  await expect(play(page)).toBeVisible({ timeout: 25000 })
+  await page.waitForFunction(() => window.qa.audio.loaded.length === 32)
   await expect.poll(() => page.evaluate(() => window.qa.audio.soundtrack)).toBeFalsy()
   await page.keyboard.down('KeyW')
   await page.waitForFunction(() => window.qa.run.player.z < -0.21)
@@ -74,11 +74,13 @@ test('Real browser controls, theme, focus, hit feedback, reload, pause, purchase
   await button(page, 'shop').click()
   await button(page, 'select-1').click()
   await button(page, 'buy').click()
+  await button(page, 'confirm-buy').click()
   await button(page, 'back').click()
   await button(page, 'resume').click()
   await expect(page.locator('#ammo small')).toHaveText('REVOLVER')
   await page.evaluate(() => window.qa.run.damage(100))
   await button(page, 'retry').click()
+  await expect(play(page)).toBeVisible({ timeout: 25000 })
   expect(await page.evaluate(() => window.qa.run.hp)).toBe(100)
   await page.reload()
   await page.waitForFunction(() => !!window.qa)
@@ -95,7 +97,7 @@ test('Five environments render non-blank and boss lock, summary, next and home w
   const errors = await ready(page)
   await button(page, 'start').click()
   for (let index = 0; index < 5; index++) {
-    await expect(play(page)).toBeVisible()
+    await expect(play(page)).toBeVisible({ timeout: 25000 })
     await page.waitForFunction((i) => window.qa.run.index === i, index)
     await page.waitForTimeout(780)
     await page.evaluate(() => window.qa.freeze(true))
@@ -108,11 +110,12 @@ test('Five environments render non-blank and boss lock, summary, next and home w
     expect(colors.size).toBeGreaterThan(40)
     await page.evaluate(() => {
       const { run: r } = window.qa
-      Object.assign(r.player, r.map.exit)
+      // Stand in front of the locked gate, outside the actual collider.
+      Object.assign(r.player, { x: r.map.exit.x, z: r.map.exit.z + 1 })
       window.qa.freeze(false)
     })
     await expect(page.locator('#boss')).toBeVisible()
-    await expect(play(page)).toBeVisible()
+    await expect(play(page)).toBeVisible({ timeout: 25000 })
     await page.evaluate(() => {
       const r = window.qa.run
       r.boss!.hp = 0
@@ -189,8 +192,15 @@ test('All 24 weapon finishes keep the Blender hands and complete the reload cycl
         run.aim = 0
         const hand = id < 4 ? 'Support' : 'SupportLong'
         let travel = 0
-        for (const phase of [0, 0.21, 0.33, 0.44, 0.56, 0.65, 0.8, 1]) {
+        run.ammo[id] = skin % 2 === 0 ? 0 : 3
+        run.cocked = false
+        let drawn = 0
+        for (const phase of [0, 0.21, 0.33, 0.44, 0.56, 0.65, 0.7, 0.8, 0.88, 0.94, 1]) {
           run.reload = (1 - phase) * run.gun.reload
+          if (phase === 1) {
+            run.ammo[id] = run.gun.mag
+            run.cocked = id === 1
+          }
           view.weapon.update(run, 1 / 60)
           view.hands.updateMatrixWorld(true)
           for (const name of ['Trigger_guard', hand + '_guard', 'frame', 'supportHand', 'triggerHand']) {
@@ -200,6 +210,15 @@ test('All 24 weapon finishes keep the Blender hands and complete the reload cycl
           }
           const group = view.hands.getObjectByName(id === 1 ? 'cylinder' : 'magazine')!
           const offset = Math.abs(id === 1 ? group.position.x : group.position.y)
+          const part = view.hands.getObjectByName(id === 1 ? 'hammer' : id >= 4 ? 'chargingHandle' : 'slide')!
+          const stroke = id === 1 ? part.rotation.x : part.position.z
+          if (phase === 0.7) drawn = stroke
+          if (phase === 0.8 && (offset > 0.001 || stroke - drawn < (id === 1 ? 0.25 : 15)))
+            throw Error('Missing charging stroke ' + id)
+          if (phase >= 0.88 && Math.abs(stroke - (id === 1 ? 0.6 : 0)) > 0.001)
+            throw Error('Action did not latch ' + id)
+          if (id >= 4 && Math.abs(stroke - view.hands.getObjectByName('slide')!.position.z) > 0.01)
+            throw Error('Detached handle')
           if (phase === 1 && offset > 1e-4) throw Error('Incomplete reseat')
           travel = Math.max(travel, offset)
         }
@@ -237,8 +256,9 @@ test('Rotating a locked rifle and sampling a finish leave the save intact', asyn
   await page.mouse.up()
   const rotated = await capture()
   expect(rotated.equals(original)).toBeFalsy()
-  await expect(button(page, 'skin-3')).toBeDisabled()
-  await button(page, 'skin-3').hover({ force: true })
+  await expect(button(page, 'skin-3')).toBeEnabled()
+  await button(page, 'skin-3').click()
+  await page.mouse.move(x, y)
   expect((await capture()).equals(rotated)).toBeFalsy()
   await page.mouse.dblclick(x, y)
   expect(await inventory()).toBe(before)

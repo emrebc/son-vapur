@@ -128,7 +128,7 @@ export class Kit {
   private surfaces = new Map<string, T.MeshStandardMaterial>()
   private finish(name: string, size: number, type: Parameters<typeof surface>[2]) {
     const key = type + name
-    if (!this.surfaces.has(key)) this.surfaces.set(key, surface(name, size, type, this.quality))
+    if (!this.surfaces.has(key)) this.surfaces.set(key, surface(name, size, type, this.quality, this.manager))
     return this.surfaces.get(key)!
   }
   get flat() {
@@ -195,7 +195,8 @@ export class Kit {
   constructor(
     public scene: T.Scene,
     public index: number,
-    public quality = 1
+    public quality = 1,
+    public manager?: T.LoadingManager
   ) {
     this.rng = createSeededRandom(index + 43)
   }

@@ -701,5 +701,68 @@ export function hands(parent: T.Group, rifle: boolean) {
     contactShadows(result, anchors, rifle)
     return result
   }
-  return { right: build(1), left: build(-1) }
+  const right = build(1),
+    left = build(-1)
+  const fingers = rifle ? curlTarget(left) : []
+  return {
+    right,
+    left,
+    curl: (amount: number) => {
+      for (const mesh of fingers) mesh.morphTargetInfluences![0] = amount
+    },
+  }
+}
+
+// Bend the free fingers around the much smaller charging handle. The same
+// joint weights deform the cloth, pad and stitching where their seams meet.
+// All distances are in the glove's local millimetres.
+function curlTarget(hand: T.Group) {
+  const result: T.Mesh[] = []
+  const ease = T.MathUtils.smoothstep
+  for (const mesh of hand.children) {
+    if (!(mesh instanceof T.Mesh)) continue
+    const geo = mesh.geometry as T.BufferGeometry
+    const p = geo.getAttribute('position'),
+      n = geo.getAttribute('normal')
+    if (!n) continue
+    const curled = p.clone(),
+      normals = n.clone()
+    let moved = false
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i)
+      if (z > -217) continue
+      const thumb = ease(y, 1, 21) * ease(-z, 270, 313)
+      const weight = 1 - ease(z, -225, -217)
+      // Independent knuckle and fingertip flexion with the index finger
+      // hooked a little less tightly than the other three.
+      const taper = (1 - 0.31 * ease(-z, 272, 294)) * weight
+      const a = 0.37 * ease(x, -5, 14) * taper,
+        b = 0.64 * ease(x, 14, 30) * taper
+      if (!a && !b && !thumb) continue
+      const u = 28 + Math.cos(b) * (x - 28) - Math.sin(b) * (y + 32)
+      const v = -32 + Math.sin(b) * (x - 28) + Math.cos(b) * (y + 32)
+      curled.setXYZ(
+        i,
+        4 + Math.cos(a) * (u - 4) - Math.sin(a) * (v + 40) + thumb * 21,
+        -40 + Math.sin(a) * (u - 4) + Math.cos(a) * (v + 40) - thumb * 17,
+        z + thumb * 6
+      )
+      const nx = n.getX(i),
+        ny = n.getY(i)
+      normals.setXY(
+        i,
+        nx * Math.cos(a + b) - ny * Math.sin(a + b),
+        nx * Math.sin(a + b) + ny * Math.cos(a + b)
+      )
+      moved = true
+    }
+    if (!moved) continue
+    geo.morphAttributes.position = [curled]
+    geo.morphAttributes.normal = [normals]
+    mesh.updateMorphTargets()
+    result.push(mesh)
+  }
+  return result
 }

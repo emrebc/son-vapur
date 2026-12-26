@@ -45,9 +45,9 @@ function traverse(index: number, save: Save, explorer: boolean) {
   let lastProgress = 0,
     progress = { x: 0, z: 0, kills: 0, hits: 0 }
   while (r.state === 'live' && r.time < 180) {
-    if (r.boss && spawn === -1) spawn = r.time
+    if (r.fighting && spawn === -1) spawn = r.time
     if (r.open && bossTime === -1) bossTime = r.time - spawn
-    const fighting = !!r.boss && !r.open
+    const fighting = r.fighting
     if (fighting && !lockSeen && dist(p, map.exit) < 1.65) {
       lockSeen = true
       shotsAtGate = r.shots
@@ -73,8 +73,10 @@ function traverse(index: number, save: Save, explorer: boolean) {
     const visible = r.enemies
       .filter((e) => e.hp > 0 && dist(p, e) < 22 && map.clear(p, e))
       .sort((a, b) => dist(p, a) - dist(p, b))
+    // Approach the arena before provoking the escorts. A shot from the
+    // side alley would start combat while the final turn is still blocked.
     // The speedrunner ignores the boss until they hit the locked gate.
-    const target = visible.find((e) => !e.boss || circling)
+    const target = visible.find((e) => (e.boss ? circling : e.active || !r.escorts.includes(e)))
     if ((target?.id ?? -1) !== lastTarget) {
       lastTarget = target?.id ?? -1
       ready = r.time + (explorer ? 0.25 : 0.08)
@@ -93,11 +95,11 @@ function traverse(index: number, save: Save, explorer: boolean) {
       if (r.rounds < r.gun.mag * 0.7) r.load()
     }
     const angle = Math.atan2(waypoint.x - p.x, p.z - waypoint.z) + r.yaw
-    const moving = !target || !!r.boss
+    const moving = !target || r.fighting
     const keys = {
       forward: moving ? Math.round(Math.cos(angle)) : 0,
       side: moving ? Math.round(Math.sin(angle)) : 0,
-      sprint: !!r.boss,
+      sprint: r.fighting,
       fire,
       aim: !moving,
     }
