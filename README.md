@@ -8,7 +8,18 @@
 
 [Son Vapur’u tarayıcıda oyna](https://zombie.emrebc.com/)
 
-WebGL 2 destekli masaüstü tarayıcı, fare ve klavye kullan. Geliştirme için Node.js 24 ve npm önerilir.
+WebGL 2 destekli tarayıcıda masaüstünde fare ve klavyeyle veya telefonda yatay ekranda oynayabilirsin.
+
+### Dokunmatik kontroller
+
+- Sol başparmağını sürükleyerek yürü. Daha ileri iterek koş.
+- Sağ tarafta kaydırarak bak. Ateş düğmesini sürükleyerek atış sırasında da yönünü değiştir. M4 ve AK-47 ile seri atış için basılı tut.
+- Odak düğmesine dokunarak yakınlaş, yeniden dokunarak çık. Dairesel okla şarjörü değiştir. Birden çok silahın varsa mermi sayısına dokunarak sıradakine geç.
+- Sağ üstten feneri açabilir veya oyunu duraklatıp cephaneliğe girebilirsin. Telefonu dik tuttuğunda oyun durur. Yatay konuma dönüp **Devam et** ile sürdür.
+
+### Bilgisayarda çalıştırma
+
+Geliştirme için Node.js 24 ve npm önerilir.
 
 ```sh
 npm ci
