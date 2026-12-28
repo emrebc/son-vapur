@@ -1,5 +1,6 @@
 import { Color } from 'three'
 import { Part } from './anatomy'
+import { Garment } from './garment'
 import { createSeededRandom } from './random'
 
 const tar = 0x191d23,
@@ -36,7 +37,8 @@ export class Wardrobe {
   private random
   constructor(
     readonly style: number,
-    readonly boss: number
+    readonly boss: number,
+    private detail = 0
   ) {
     ;[this.coat, this.sleeve, this.jeans, this.trim] = looks[style]
     this.skin = boss === 3 ? 0x81ada0 : [0xafa597, 0xb7b5a4, 0x93847a, 0xb6afa4, 0x9c9087][style % 5]
@@ -120,7 +122,7 @@ export class Wardrobe {
     )
   }
   torso() {
-    const t = new Part(),
+    const t = new Garment(this.style, this.detail),
       { coat, trim, style, boss } = this
     t.loft(
       this.jeans,
@@ -132,7 +134,8 @@ export class Wardrobe {
       ],
       0.004
     )
-    t.loft(
+    t.panel(
+      'coat',
       coat,
       [
         [-0.014, 0.167, 0.113],
@@ -157,7 +160,8 @@ export class Wardrobe {
       0.005,
       32
     )
-    t.loft(
+    t.panel(
+      'shoulders',
       coat,
       [
         [0.44, 0.222, 0.132],
@@ -207,7 +211,8 @@ export class Wardrobe {
           const y = 0.085 + i * 0.092,
             d = 0.123 + 0.005 * i,
             w = 0.182 + i * 0.01
-          t.loft(
+          t.panel(
+            'quilt',
             i % 2 ? cream : ochre,
             [
               [y, w, d],
@@ -265,7 +270,8 @@ export class Wardrobe {
         }
       }
       if (style !== 7 && boss !== 0 && boss !== 3)
-        t.loft(
+        t.panel(
+          'shirt',
           trim,
           [
             [-0.016, 0.052, 0.021, 0.119],
@@ -349,7 +355,8 @@ export class Wardrobe {
             ],
             1
           )
-          t.oval(silver, s * 0.114, 0.375, 0.141, 0.007, 0.007, 0.005)
+          if (this.detail) t.pocket(coat, s)
+          else t.oval(silver, s * 0.114, 0.375, 0.141, 0.007, 0.007, 0.005)
         }
       }
       if (style === 2 || style === 8) this.hood(t)
@@ -659,11 +666,12 @@ export class Wardrobe {
   }
   arm(s: number) {
     const { skin, style, boss, sleeve, trim } = this,
-      upper = new Part(),
-      lower = new Part()
+      upper = new Garment(style, this.detail, s),
+      lower = new Garment(style, this.detail, s)
     const w = this.bulky ? 0.081 : 0.067,
       short = style === 6 || (style === 0 && s > 0)
-    upper.loft(
+    upper.panel(
+      'sleeve',
       sleeve,
       [
         [-0.353, 0.047, 0.049],
@@ -699,6 +707,24 @@ export class Wardrobe {
         ])
       }
     }
+    if (this.detail && !short && !this.bulky && style !== 3) {
+      // Fold the loose sleeve over the elbow pivot. The gathered edge
+      // masks the texture join while the lower arm bends independently.
+      upper.loft(
+        sleeve,
+        [
+          [-0.341, 0.061, 0.058],
+          [-0.332, 0.071, 0.066],
+          [-0.325, 0.075, 0.069],
+          [-0.319, 0.074, 0.068],
+          [-0.309, 0.077, 0.07],
+          [-0.302, 0.076, 0.069],
+          [-0.294, 0.071, 0.064],
+        ],
+        0.0026,
+        this.detail > 0.6 ? 40 : 24
+      )
+    }
     if (this.bulky || style === 3 || short) {
       upper.loft(
         short ? trim : tar,
@@ -725,7 +751,8 @@ export class Wardrobe {
       )
     }
     if (boss === 0 || boss === 1) {
-      upper.loft(
+      upper.panel(
+        'armour',
         boss === 0 ? tar : 0x643331,
         [
           [-0.091, 0.042, 0.042, 0, s * 0.014],
@@ -755,7 +782,8 @@ export class Wardrobe {
         )
       }
     }
-    lower.loft(
+    lower.panel(
+      short ? 'skin' : 'forearm',
       short ? skin : sleeve,
       [
         [-0.288, short ? 0.032 : 0.04, short ? 0.025 : 0.038],
@@ -783,7 +811,8 @@ export class Wardrobe {
         ],
         0.003
       )
-      lower.loft(
+      lower.panel(
+        'armour',
         0x243038,
         [
           [-0.273, 0.068, 0.064],
@@ -890,7 +919,7 @@ export class Wardrobe {
   }
   // The same ring indices follow the fingers in both poses. The pad,
   // tendon, joint creases and nail stay attached as the distal phalanx flexes.
-  hand(s: number, curl: number) {
+  hand(s: number, curl: number, compact = false) {
     const hand = new Part(),
       skin = this.skin
     const tone = new Color(skin),
@@ -903,7 +932,7 @@ export class Wardrobe {
     const wave = (x: number) => Math.max(0, Math.min(1, x))
     // Closed wrist, widening metacarpals and an indented palm. The three
     // principal creases follow the fleshy side of the hand only.
-    hand.surface(24, 24, (u, v) => {
+    hand.surface(compact ? 16 : 24, compact ? 18 : 24, (u, v) => {
       const a = u * tau,
         front = Math.cos(a)
       const y = v * 0.129 - 0.094
@@ -938,11 +967,13 @@ export class Wardrobe {
       const width = [0.0109, 0.0111, 0.0105, 0.00935, 0.0139][j]
       const chip = 0.014 * Math.sin(83 * j + this.style * 4 + s)
       // Shift the interval boundary slightly for each knuckle to avoid straight tubes.
-      const rings = [
-        0, 0.09, 0.19, 0.29, 0.364, 0.387, 0.412, 0.436, 0.49, 0.55, 0.65, 0.69, 0.719, 0.74, 0.76, 0.778,
-        0.805, 0.844, 0.875, 0.92, 0.947, 0.97, 0.988, 1,
-      ]
-      hand.surface(rings.length - 1, 14, (u, v) => {
+      const rings = compact
+        ? [0, 0.09, 0.19, 0.29, 0.364, 0.412, 0.49, 0.59, 0.69, 0.74, 0.778, 0.844, 0.92, 0.97, 0.988, 1]
+        : [
+            0, 0.09, 0.19, 0.29, 0.364, 0.387, 0.412, 0.436, 0.49, 0.55, 0.65, 0.69, 0.719, 0.74, 0.76, 0.778,
+            0.805, 0.844, 0.875, 0.92, 0.947, 0.97, 0.988, 1,
+          ]
+      hand.surface(rings.length - 1, compact ? 10 : 14, (u, v) => {
         const t = rings[Math.round(v * (rings.length - 1))]
         let y = thumb ? -0.036 : -0.068,
           z = thumb ? -0.007 : 0.002
@@ -989,9 +1020,10 @@ export class Wardrobe {
   }
   leg(s: number) {
     const { jeans, trim, style } = this,
-      thigh = new Part(),
-      calf = new Part()
-    thigh.loft(
+      thigh = new Garment(style, this.detail, s),
+      calf = new Garment(style, this.detail, s)
+    thigh.panel(
+      'thigh',
       jeans,
       [
         [-0.471, 0.059, 0.061],
@@ -1015,7 +1047,8 @@ export class Wardrobe {
       [s * 0.074, -0.42, 0.038],
     ])
     if (style % 2 === 0) thigh.oval(0x302e2e, s * 0.079, -0.235, 0, 0.022, 0.085, 0.069)
-    calf.loft(
+    calf.panel(
+      'calf',
       jeans,
       [
         [-0.39, 0.046, 0.044],
@@ -1032,8 +1065,9 @@ export class Wardrobe {
       18
     )
     if (style % 3 === 0 || this.boss !== -1) calf.oval(tar, 0, -0.014, 0.07, 0.069, 0.08, 0.029)
-    const foot = new Part()
-    foot.loft(
+    const foot = new Garment(style, this.detail, s)
+    foot.panel(
+      'boot',
       tar,
       [
         [-0.457, 0.059, 0.134, 0.045],
@@ -1066,6 +1100,38 @@ export class Wardrobe {
     )
     for (let j = -3; j <= 3; j++)
       foot.oval(0x131211, 0, -0.466, 0.046 + j * 0.036, 0.056 - j * j * 0.0026, 0.0011, 0.009, 0, 6)
+    if (this.detail) {
+      // The raised welt follows the toe box, with inset brass eyelets
+      // on either side of the tongue.
+      foot.loft(
+        0x393433,
+        [
+          [-0.446, 0.067, 0.14, 0.046],
+          [-0.442, 0.071, 0.144, 0.046],
+          [-0.437, 0.071, 0.144, 0.046],
+          [-0.434, 0.066, 0.139, 0.046],
+        ],
+        0.0006,
+        this.detail > 0.6 ? 40 : 24
+      )
+      for (let j = 0; j < 4; j++)
+        for (const side of [-1, 1]) {
+          const y = -0.352 - j * 0.01,
+            z = 0.066 + j * 0.019
+          foot.oval(0x6f675c, side * 0.04, y, z, 0.006, 0.004, 0.006, 0, 8)
+          foot.cord(
+            0x726759,
+            0.0026,
+            [
+              [side * 0.04, y, z],
+              [0, y - 0.001, z + 0.012],
+              [-side * 0.04, y - 0.009, z + 0.018],
+            ],
+            1,
+            5
+          )
+        }
+    }
     for (let i = 0; i < 4; i++)
       foot.cord(
         0x776c59,

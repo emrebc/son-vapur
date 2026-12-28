@@ -641,7 +641,7 @@
     display: none;
   }
   .arm-detail {
-    padding-top: 41px;
+    padding-top: 51px;
     grid-template-rows: 35px 1fr 31px 24px 55px;
   }
   .arm-spec dt {
@@ -954,4 +954,39 @@
     font-size: 13px;
     white-space: nowrap;
   }
+}
+.arm-families {
+  display: flex;
+  gap: 6px;
+  height: 100%;
+  padding-block: 2px;
+}
+.arsenal .arm-families button {
+  font: 700 clamp(13px, 1.9vh, 21px) var(--font);
+  padding: 0 clamp(7px, 1vw, 17px);
+  min-height: 0;
+  letter-spacing: 0.7px;
+  background: transparent;
+  color: var(--steel);
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+.arsenal .arm-families button[aria-pressed='true'] {
+  border-color: #dcb16c;
+  color: #f4cf90;
+  background: #dcb16c11;
+}
+.arsenal .arm-families button:hover {
+  color: white;
+}
+.arsenal .skins button[hidden] {
+  display: none;
+}
+.coating canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: auto;
+  top: 50%;
+  transform: translateY(-50%);
 }

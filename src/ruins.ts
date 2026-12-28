@@ -571,12 +571,12 @@ export function ruins(k: Kit, map: District) {
     k.sheet(k.shadow, white, x, y + 0.003, z, 2.49, 1.63, -pi / 2)
   }
 
-  const posters = createSeededRandom(137 + k.index)
+  const posters = createSeededRandom(137 + k.index + map.chapter * 71)
   const used: { x: number; z: number; type: string }[] = []
   map.walls.forEach((wall, i) => {
     k.at(wall, (-wall.dir * pi) / 2)
     const early = Math.abs(wall.z) < s * 1.1
-    const start = wall.z === 0 && wall.dir === 1
+    const start = map.chapter === 0 && wall.z === 0 && wall.dir === 1
     const next = wall.z === -s && wall.dir === 1
     const side = wall.dir === 1 ? 1 : -1
     const canUse = (type: string, range = 2.1) =>

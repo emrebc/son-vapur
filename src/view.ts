@@ -1,13 +1,16 @@
 import * as T from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { barrier, aidCase } from './objects'
+import { barrier } from './objects'
 import { Film } from './film'
+import { levelLighting } from './lighting'
 import { World } from './world'
 import { ViewModel, gunModel } from './weapon'
 import { Infected } from './infected'
 import { Run } from './game'
-import type { Point } from './map'
-import { createSeededRandom } from './random'
+import { Finds } from './loot'
+import { ImpactFX } from './impactFX'
+import { ImpactMarks } from './impactMarks'
+import { mobile } from './touch'
 
 function disposeGroup(root: T.Object3D) {
   const materials = new Set<T.Material>(),
@@ -30,7 +33,10 @@ function disposeGroup(root: T.Object3D) {
 
 export class Display {
   renderer: T.WebGLRenderer
-  env: T.Texture
+  private studio: T.WebGLRenderTarget
+  get env() {
+    return this.studio.texture
+  }
   shop = new T.Scene()
   cam = new T.PerspectiveCamera(33, 1, 0.01, 6)
   model?: T.Group
@@ -54,17 +60,34 @@ export class Display {
     r.info.autoReset = false
     r.toneMapping = T.ACESFilmicToneMapping
     r.shadowMap.type = T.PCFShadowMap
-    const gen = new T.PMREMGenerator(r),
-      room = new RoomEnvironment()
-    this.env = gen.fromScene(room, 0.04).texture
-    room.dispose()
-    gen.dispose()
+    this.studio = this.roomLighting()
     this.shop.environment = this.env
     const light = new T.DirectionalLight(0xfff4df, 3.2),
       rim = new T.DirectionalLight(0x8bcaff, 5)
     light.position.set(-2, 3, 1)
     rim.position.set(1, 2, -2)
     this.shop.add(light, rim)
+  }
+  private roomLighting() {
+    const gen = new T.PMREMGenerator(this.renderer),
+      room = new RoomEnvironment()
+    const target = gen.fromScene(room, 0.04)
+    room.dispose()
+    gen.dispose()
+    return target
+  }
+  releaseGraphics() {
+    this.studio.dispose()
+    if (this.model) {
+      this.shop.remove(this.model)
+      disposeGroup(this.model)
+      this.model = undefined
+    }
+  }
+  restoreLighting() {
+    this.studio = this.roomLighting()
+    this.shop.environment = this.env
+    if (this.specimen >= 0) this.preview(this.specimen, this.finish)
   }
   resize(quality: number) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, [0.85, 1.25, 1.75][quality]))
@@ -150,12 +173,12 @@ function label(text: string, color: string) {
   g.textAlign = 'center'
   g.fillStyle = color
   g.font = 'bold 52px sans-serif'
-  g.fillText(text, 256, 66)
+  g.fillText(text, 256, 66, 480)
   const map = new T.CanvasTexture(c)
   map.colorSpace = T.SRGBColorSpace
   return new T.MeshBasicMaterial({ map, toneMapped: false })
 }
-type Layout = { scene: T.Scene; world: World; infected: Infected }
+type Layout = { scene: T.Scene; world: World; infected: Infected; manager: T.LoadingManager }
 export class LevelView {
   // Build the expensive parts on separate frames so the loading UI can
   // paint between city generation and baking the character meshes.
@@ -172,8 +195,9 @@ export class LevelView {
     try {
       await report('world')
       infected = new Infected(scene, run, manager)
+      await infected.prepare(run)
       await report('actors')
-      return new LevelView(display, run, { scene, world, infected })
+      return new LevelView(display, run, { scene, world, infected, manager })
     } catch (error) {
       infected?.dispose()
       world.dispose()
@@ -191,7 +215,7 @@ export class LevelView {
   weapon: ViewModel
   torch = new T.SpotLight(0xfff4dd, 36, 24, 0.43, 0.78, 1.38)
   fire = new T.PointLight(0xff9a4a, 0, 6)
-  kits = new Map<Point, T.Mesh>()
+  private finds: Finds
   doors: T.Group[]
   slider = 0
   exit = new T.Group()
@@ -200,8 +224,9 @@ export class LevelView {
   lamp = new T.MeshBasicMaterial({ color: 0xff4326 })
   sign = new T.Mesh(new T.PlaneGeometry(1.93, 0.387), this.locked)
   pools: T.Mesh[] = []
-  rng = createSeededRandom(83)
-  bursts: { part: T.Mesh; dir: T.Vector3; life: number; size: number }[] = []
+  private releaseLighting?: () => void
+
+  private impacts: ImpactFX
   constructor(
     public display: Display,
     public run: Run,
@@ -209,8 +234,7 @@ export class LevelView {
   ) {
     this.scene = prepared?.scene ?? new T.Scene()
     this.scene.environment = this.hands.environment = display.env
-    if (!prepared) this.scene.environmentIntensity = 0.24
-    this.hands.environmentIntensity = 0.85
+    this.hands.environmentIntensity = run.theme === 1 || run.theme === 4 ? 0.78 : 0.43
     this.film = new Film(display.renderer)
     this.world = prepared?.world ?? new World(this.scene, run)
     this.scene.add(this.camera)
@@ -220,15 +244,10 @@ export class LevelView {
     this.torch.position.set(0.15, -0.12, -0.16)
     this.torch.target.position.set(0, 0, -8)
     this.fire.position.set(0.2, -0.1, -0.82)
-    for (const p of run.map.caches) {
-      const o = aidCase()
-      o.position.set(p.x, 0.015, p.z)
-      this.scene.add(o)
-      this.kits.set(p, o)
-    }
+    this.finds = new Finds(this.scene, run)
     const p = run.map.exit
     this.exit.position.set(p.x, 0.04, p.z)
-    const gate = barrier(run.index)
+    const gate = barrier(run.theme)
     this.doors = gate.panels
     this.exit.add(gate.root)
     for (let i = -1; i <= 1; i++) {
@@ -236,10 +255,7 @@ export class LevelView {
       frame.position.set(i * 1.28, i ? 1.44 : 2.86, 0.12)
       this.exit.add(frame)
     }
-    this.opened = label(
-      ['GEÇİŞ  ›', 'HASTANE  ›', 'SIĞINAK  ›', 'RIHTIM  ›', 'VAPUR  ›'][run.index],
-      '#86ffbf'
-    )
+    this.opened = label(run.spec.gate + '  ›', '#86ffbf')
     this.sign.position.set(0, 2.48, 0.189)
     this.exit.add(this.sign)
     const rim = new T.Mesh(new T.RingGeometry(1.58, 1.68, 50), this.lamp)
@@ -248,9 +264,9 @@ export class LevelView {
     this.scene.add(this.exit)
     for (let i = 0; i < 2; i++) {
       const o = new T.Mesh(
-        new T.CircleGeometry(run.index === 3 ? 3.25 : 2.62, 44),
+        new T.CircleGeometry(run.theme === 3 ? 3.25 : 2.62, 44),
         new T.MeshBasicMaterial({
-          color: run.index === 3 ? 0x0cdde3 : 0x93f348,
+          color: run.theme === 3 ? 0x0cdde3 : 0x93f348,
           transparent: true,
           opacity: 0.48,
           depthWrite: false,
@@ -260,44 +276,57 @@ export class LevelView {
       this.scene.add(o)
       this.pools.push(o)
     }
-    for (let i = 0; i < 54; i++) {
-      const part = new T.Mesh(new T.IcosahedronGeometry(0.018), new T.MeshBasicMaterial({ color: 0xff5511 }))
-      part.visible = false
-      this.scene.add(part)
-      this.bursts.push({ part, dir: new T.Vector3(), life: 0, size: 1 })
-    }
-    run.impact = (p, y, hit) => {
+    this.impacts = new ImpactFX(this.scene, mobile)
+    const marks = new ImpactMarks(this.scene)
+    run.impact = (p) => {
       const distance = Math.hypot(p.x - run.player.x, p.z - run.player.z)
-      for (let j = 0; j < 12; j++) {
-        const b = this.bursts.shift()!
-        this.bursts.push(b)
-        b.life = 0.13 + this.rng() * 0.18
-        b.size = (hit ? 0.36 + this.rng() * 0.43 : 0.75) * Math.min(1, 0.32 + distance * 0.15)
-        b.part.position.set(p.x, y, p.z)
-        b.part.visible = true
-        ;(b.part.material as T.MeshBasicMaterial).color.set(hit ? (j % 3 ? 0x8a150c : 0xe43313) : 0xffbf63)
-        b.dir.set(this.rng() - 0.5, this.rng() - 0.2, this.rng() - 0.5).multiplyScalar(hit ? 3 : 5)
-        if (hit) {
-          const side = (j % 2 ? 1 : -1) * (0.5 + this.rng() * 0.7)
-          b.dir.x += Math.cos(run.yaw) * side
-          b.dir.z -= Math.sin(run.yaw) * side
-        }
-        b.part.lookAt(b.part.position.clone().add(b.dir))
+      this.impacts.add(p, distance, run.profile.reduced, run.profile.quality)
+      marks.add(p)
+    }
+    this.releaseLighting = levelLighting(
+      this.scene,
+      display.renderer,
+      run.theme,
+      run.profile.quality,
+      prepared?.manager
+    )
+  }
+  // The gate has its own metal maps and label. At the arena approach their
+  // first upload used to land on the exact frame the gate came into view.
+  // Submit the real meshes outside clip space during the existing load draw.
+  drawLoadingFrame() {
+    const gate = this.exit,
+      y = gate.position.y
+    const changed: T.Mesh[] = []
+    gate.traverse((o) => {
+      if (o instanceof T.Mesh && o.frustumCulled) {
+        changed.push(o)
+        o.frustumCulled = false
       }
+    })
+    gate.position.y = -1000
+    try {
+      this.update(0, true)
+    } finally {
+      gate.position.y = y
+      gate.visible = false
+      for (const mesh of changed) mesh.frustumCulled = true
+      gate.updateMatrixWorld(true)
     }
   }
-  update(dt: number) {
+  update(dt: number, preloadGate = false) {
     const {
       run: r,
       display: { renderer },
       camera: c,
     } = this
     const motion = r.profile.reduced ? 0 : 1
-    c.position.set(r.player.x, r.eye, r.player.z)
+    const origin = r.cameraOrigin
+    c.position.set(origin.x, r.eye, origin.z)
     c.rotation.set(
-      r.pitch + r.kick ** 2 * 0.018 * motion,
+      r.viewPitch,
       r.yaw,
-      (r.kick * 0.004 + Math.max(r.hurt, 0) * 0.04) * motion,
+      (r.recoilRoll + Math.max(r.hurt, 0) * 0.04) * motion + r.stride.bank * r.motionScale,
       'YXZ'
     )
     this.lens.aspect = c.aspect = innerWidth / innerHeight
@@ -307,17 +336,17 @@ export class LevelView {
     let near = 5
     for (const e of r.enemies)
       if (e.hp > 0) near = Math.min(near, Math.hypot(e.x - r.player.x, e.z - r.player.z))
-    const reach = r.map.range(r.player, -Math.sin(r.yaw), -Math.cos(r.yaw), 8)
+    const reach = r.map.range(origin, -Math.sin(r.yaw), -Math.cos(r.yaw), 8, 0, undefined, 'sight')
     this.torch.intensity = r.flash ? Math.min(31, 1.15 + 1.22 * near ** 1.87, 1 + reach ** 1.85) : 0
+    if (r.spec.key === 'hastane') this.torch.intensity *= 1.33
     this.fire.intensity = motion * (r.kick > 0.69 ? Math.min(5, 0.3 + near ** 2 * 0.5) : 0)
+    this.finds.update(r, c)
     this.world.update(r, dt)
+    this.world.indirect?.update(c, this.torch.intensity, r.time)
     this.infected.update(r, dt)
+    this.weapon.setAmbient(this.world.indirect?.ambient)
     this.weapon.update(r, dt)
-    for (const [p, o] of this.kits) {
-      o.visible = r.map.caches.includes(p)
-      o.rotation.y = Math.abs(p.x) > 1 ? Math.PI * 0.5 : 0
-    }
-    this.exit.visible = Math.hypot(r.map.exit.x - r.player.x, r.map.exit.z - r.player.z) < 37
+    this.exit.visible = preloadGate || Math.hypot(r.map.exit.x - r.player.x, r.map.exit.z - r.player.z) < 37
     this.lamp.color.set(r.open ? 0x46ffaf : 0xff3f22)
     this.sign.material = r.open ? this.opened : this.locked
     this.slider = Math.min(1, this.slider + (r.open ? dt * 1.2 : 0))
@@ -327,18 +356,11 @@ export class LevelView {
       o.visible = !!a
       if (a) {
         o.position.set(a.x, 0.085, a.z)
-        o.scale.setScalar(r.index === 3 ? 1 : Math.min(1, (6.3 - a.life) * 2.2))
-        if (r.index === 3) (o.material as T.MeshBasicMaterial).opacity = 0.28 + 0.24 * Math.sin(r.time * 9)
+        o.scale.setScalar(r.theme === 3 ? 1 : Math.min(1, (6.3 - a.life) * 2.2))
+        if (r.theme === 3) (o.material as T.MeshBasicMaterial).opacity = 0.28 + 0.24 * Math.sin(r.time * 9)
       }
     })
-    for (const b of this.bursts)
-      if (b.life > 0) {
-        b.life -= dt
-        b.part.position.addScaledVector(b.dir, dt)
-        b.dir.y -= dt * 6
-        b.part.visible = b.life > 0
-        b.part.scale.set(1, 1, 2.6).multiplyScalar(b.size * Math.min(1, b.life * 8))
-      }
+    this.impacts.update(dt)
     const post = this.film.begin(r.profile.quality)
     renderer.info.reset()
     renderer.clear()
@@ -346,10 +368,14 @@ export class LevelView {
     if (post) this.film.shadows(c)
     renderer.clearDepth()
     renderer.render(this.hands, this.lens)
-    if (post) this.film.present(r.index, r.profile.reduced ? 0 : r.time, r.profile.reduced ? 0 : r.aim)
+    if (post) this.film.present(r.theme, r.profile.reduced ? 0 : r.time, r.profile.reduced ? 0 : r.aim)
   }
   dispose() {
+    this.run.impact = () => {}
+    this.finds.dispose()
+    this.impacts.dispose()
     this.film.dispose()
+    this.releaseLighting?.()
     this.weapon.dispose()
     this.world.dispose()
     this.infected.dispose()

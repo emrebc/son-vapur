@@ -24,28 +24,6 @@ class Pieces {
     return m
   }
 }
-export function aidCase() {
-  const p = new Pieces()
-  p.add(0xbf2818, 0, 0.253, 0, 0.704, 0.445, 0.358, 0.06)
-  p.add(0x191f20, 0, 0.265, 0, 0.722, 0.027, 0.366)
-  p.add(0x393a3b, 0, 0.559, 0, 0.253, 0.038, 0.072, 0.014)
-  for (const s of [-1, 1]) {
-    p.add(0x171e20, s * 0.113, 0.51, 0, 0.03, 0.088, 0.057)
-    p.add(0x252829, s * 0.207, 0.276, 0, 0.051, 0.446, 0.376)
-    p.add(0xc0baaf, s * 0.207, 0.309, 0.196, 0.065, 0.102, 0.025)
-    p.add(0x222829, s * 0.207, 0.294, 0.216, 0.038, 0.042, 0.008)
-    p.add(0x212627, s * 0.22, 0.044, 0, 0.208, 0.081, 0.36)
-    p.add(0xeeeada, 0, 0.27, s * 0.184, 0.252, 0.067, 0.015)
-    p.add(0xeeeada, 0, 0.27, s * 0.185, 0.067, 0.252, 0.015)
-  }
-  const m = p.build(new T.MeshStandardMaterial({ roughness: 0.49, metalness: 0.2 }))
-  const circle = new T.Mesh(new T.RingGeometry(0.53, 0.547, 60), new T.MeshBasicMaterial({ color: 0x63ecb0 }))
-  circle.rotation.x = -Math.PI / 2
-  circle.position.y = 0.012
-  m.add(circle)
-  return m
-}
-
 function warning() {
   const c = document.createElement('canvas')
   c.width = 512

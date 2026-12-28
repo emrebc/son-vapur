@@ -1,0 +1,107 @@
+"""Bake centimetre-scale limb proportions and attack poses with MPFB and GameRig.
+Run in isolated Blender with the bundled Rigify feature set enabled. See docs/ALTI-DEPO.md.
+Only the fitted adult joints and unit directions go into the game.
+"""
+import sys
+from pathlib import Path
+import json
+import math
+import bpy
+import addon_utils
+from mathutils import Vector, Matrix
+
+args = sys.argv[sys.argv.index('--') + 1:]
+base, output = map(Path, args[:2])
+assert addon_utils.enable('rigify', default_set=True, persistent=True)
+assert addon_utils.enable('bl_ext.user_default.mpfb', default_set=True, persistent=True)
+from bl_ext.user_default.mpfb.services.humanservice import HumanService
+from bl_ext.user_default.mpfb.services.targetservice import TargetService
+import bl_ext.user_default.mpfb as mpfb
+
+# MakeHuman's and MPFB's topology must agree before the target indices are used.
+canonical = Path(mpfb.__file__).parent / 'data/3dobjs/base.obj'
+assert base.read_bytes() == canonical.read_bytes(), 'MakeHuman base topology changed'
+source = [Vector(map(float, l.split()[1:4])) for l in base.read_text().splitlines() if l.startswith('v ')]
+V = Vector
+view = bpy.context.view_layer
+# Each slot is a pose in local shoulder space (out, up, forward). The controlled
+# forearm trails the wind-up. The final acceleration ends exactly on damage.
+frames = [-360, -230, -137, -73, 0, 43, 166, 340, 550]
+ready = ((.19,-.84,.49),(-.18,-.29,.94))
+actions = [
+ # Sideways rake
+ [ready, ((.78,-.60,.06),(.47,.16,.84)), ((.96,-.06,-.24),(.34,.59,.76)),
+  ((.68,.23,.68),(.28,.47,.85)), ((-.12,.31,.95),(-.31,.53,.8)),
+  ((-.47,.22,.83),(-.68,.33,.67)), ((-.74,-.32,.59),(-.8,-.19,.52)),
+  ((-.25,-.89,.35),(-.48,-.43,.76)),ready],
+ # A runner throws the hand straight forward from low at the hip
+ [ready, ((.26,-.94,-.2),(-.18,-.62,.76)), ((.27,-.76,-.59),(.23,-.57,.79)),
+  ((.13,-.82,.54),(-.27,.19,.94)), ((-.12,.28,.95),(-.16,.51,.84)),
+  ((-.15,.41,.89),(-.22,.63,.74)), ((-.35,.25,.9),(-.62,.61,.48)),
+  ((.33,-.67,.64),(.12,.35,.92)), ready],
+ # Overhead hammer
+ [ready, ((.65,.26,.72),(.04,.98,-.14)), ((.45,.87,.18),(-.05,.72,-.68)),
+  ((.37,.85,.38),(-.12,.91,.38)), ((-.01,.46,.89),(-.3,.33,.91)),
+  ((-.05,-.08,.99),(-.31,-.18,.93)), ((.13,-.85,.51),(-.3,-.69,.64)),
+  ((.29,-.95,.12),(-.16,-.49,.86)),ready]
+]
+def bake(rig, poses):
+    bones=rig.pose.bones
+    bones['upper_arm_parent.L']['IK_FK']=1.0
+    view.update()
+    data=[]
+    # Use FK controls, never translational offsets to the game skeleton.
+    for ms, pose in zip(frames, poses):
+        bpy.context.scene.frame_set(40+round(ms/10))
+        for name, (x,y,z) in zip(('upper_arm_fk.L','forearm_fk.L'),pose):
+            p=bones[name]
+            rest=p.bone.matrix_local.to_quaternion()
+            direction=V((x,-z,y)).normalized()
+            rotation=(rest @ V((0,1,0))).rotation_difference(direction) @ rest
+            p.matrix=Matrix.Translation(p.head) @ rotation.to_matrix().to_4x4()
+            view.update()
+        row=[]
+        for a,b in [('ORG-upper_arm.L','ORG-forearm.L'),('ORG-forearm.L','ORG-hand.L')]:
+            delta=bones[b].head-bones[a].head
+            assert abs(delta.length-bones[a].bone.length)<.003
+            x,y,z=delta.normalized()
+            row.extend(round(v,4) for v in (x,z,-y))
+        data.append(row)
+    print('CONTACT',data[4])
+    assert min(data[4][2],data[4][5])>.65
+    return data
+
+# Adult shambler, runner, heavy, gaunt and chapter boss.
+profiles=[(.54,.66,.32,.41,.50),(.26,.37,.58,.28,.71),(.89,.55,.94,.88,.46),
+          (.43,.74,.22,.21,.33),(.94,.56,.88,.73,.62)]
+shapes=[]
+for i,(gender,age,muscle,weight,proportions) in enumerate(profiles):
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete()
+    d=TargetService.get_default_macro_info_dict()
+    d.update(gender=gender,age=age,muscle=muscle,weight=weight,proportions=proportions)
+    h=HumanService.create_human(macro_detail_dict=d)
+    assert len(source)==len(h.data.vertices)
+    meta=HumanService.add_builtin_rig(h,'rigify.human')
+    bpy.ops.object.select_all(action='DESELECT')
+    meta.select_set(True)
+    view.objects.active=meta
+    assert 'FINISHED' in bpy.ops.pose.gamerig_generate()
+    rig=next(o for o in bpy.context.scene.objects if o.type=='ARMATURE' and o!=meta)
+    view.update()
+    b=rig.data.bones
+    def at(name):
+        return b['ORG-'+name+'.L'].head_local.copy()
+    def length(a,b):
+        return round((at(a)-at(b)).length,5)
+    dims=dict(upper=length('upper_arm','forearm'),lower=length('forearm','hand'),
+              thigh=length('thigh','shin'),shin=length('shin','foot'),
+              shoulder=round(at('upper_arm').x,5),hip=round(at('thigh').x,5))
+    assert all(.06<v<.58 for v in dims.values())
+    shapes.append(dims)
+    print('PROFILE',i,len(rig.pose.bones),dims)
+    if i==0:
+        samples=[bake(rig,p) for p in actions]
+out={'bodies':shapes,'strikeMs':frames,'strikeAxes':samples}
+output.write_text('// Generated by tools/blender/infected_profiles.py. Metres, milliseconds and unit vectors.\n'+
+                  ''.join('export const '+k+' = '+json.dumps(v)+'\n' for k,v in out.items()))

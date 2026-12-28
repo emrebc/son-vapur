@@ -1,0 +1,16 @@
+Son Vapur · Tersane
+
+Metal Plate by Rob Tuytel, Poly Haven
+https://polyhaven.com/a/metal_plate
+CC0 1.0 Universal
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Original 1K JPEG files, unmodified. The dry dock's central checker plate
+uses a 0.5 metre repeat with a different offset for each sheet.
+
+Manifest and MD5 values
+https://api.polyhaven.com/files/metal_plate
+bd9daf4c04046ca392a38b8df955ed26  metal_plate_diff_1k.jpg
+d379e66130ad6ccff217ac9b13de935d  metal_plate_nor_gl_1k.jpg
+13f064ffa4863a4170d902f675eb022e  metal_plate_arm_1k.jpg

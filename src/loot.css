@@ -1,0 +1,103 @@
+.finds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.find {
+  position: absolute;
+  top: 0;
+  left: 0;
+  --accent: #ffd380;
+  color: var(--accent);
+  filter: drop-shadow(0 2px 4px #0009);
+}
+.find.medical {
+  --accent: #79f4ca;
+}
+.find:after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.find i {
+  position: absolute;
+  bottom: 7px;
+  left: -17px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #081115e6;
+  box-shadow: inset 0 0 0 1px #ffffff57;
+  display: grid;
+  place-items: center;
+}
+.find i svg:first-child {
+  width: 18px;
+  height: 18px;
+}
+.find i svg:last-child {
+  position: absolute;
+  inset: -2px;
+  width: 38px;
+  height: 38px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-dasharray: 0 100;
+}
+.find span {
+  position: absolute;
+  bottom: 4px;
+  left: 22px;
+  padding: 4px 22px 4px 8px;
+  background: linear-gradient(90deg, #071115e8, #071115ae 70%, transparent);
+  white-space: nowrap;
+  line-height: 1;
+  opacity: 0;
+}
+.find.right span {
+  left: auto;
+  right: 22px;
+  text-align: right;
+  background: linear-gradient(270deg, #071115e8, #071115ae 70%, transparent);
+  padding: 4px 8px 4px 22px;
+}
+.find.detail span {
+  opacity: 1;
+}
+.find small {
+  display: block;
+  font: 600 10px/1.3 var(--mono);
+  letter-spacing: 0.45px;
+}
+.find b {
+  color: #fff;
+  font: 600 19px/1.12 var(--font);
+}
+.find.far i {
+  transform: scale(0.72);
+  bottom: 2px;
+}
+@media (max-height: 540px) {
+  .find i {
+    transform: scale(0.83);
+  }
+  .find b {
+    font-size: 16px;
+  }
+  .find small {
+    font-size: 9px;
+  }
+  .find span {
+    bottom: 6px;
+    left: 18px;
+  }
+}

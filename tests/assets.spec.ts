@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Mesh } from 'three'
+import { type BufferGeometry, Mesh } from 'three'
 import { auricle, relief } from '../src/faceSculpt'
+import { createModelLoader } from '../src/modelLoader'
 
 test('Both ear resolutions and the sampled facial relief are complete', () => {
   const near = auricle(false),
@@ -58,13 +58,18 @@ for (const [name, required] of [
 ] as const) {
   test('Three.js loads every required Blender part in ' + name, async () => {
     const bytes = readFileSync('public/models/' + name + '.glb')
-    const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
-    for (const key of required) expect(scene.getObjectByName(key), key).toBeDefined()
+    const { scene } = await createModelLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+    // The armory indexes the scene's direct children. A matching descendant
+    // below a new export root would silently drop all weapon details.
+    const parts = scene.children.map((child) => child.name)
+    for (const key of required) expect(parts).toContain(key)
+    const finishes = new Set<string>()
     let count = 0
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return
       count++
-      const g = o.geometry
+      finishes.add(o.material.name)
+      const g: BufferGeometry = o.geometry
       const p = g.getAttribute('position'),
         normal = g.getAttribute('normal')
       expect(p.count).toBeGreaterThan(2)
@@ -72,13 +77,40 @@ for (const [name, required] of [
       expect((g.index?.count ?? p.count) % 3).toBe(0)
       if (g.index) expect(g.index.array.every((v: number) => v < p.count)).toBeTruthy()
       if (name === 'gloves') {
-        expect(g.getAttribute('uv').count).toBe(p.count)
-        expect(g.getAttribute('color').count).toBe(p.count)
+        expect(o.material.name).toBe('Gloves_' + o.name.split('_')[1])
+        expect(g.getAttribute('uv')).toMatchObject({ count: p.count, itemSize: 2 })
+        expect(g.getAttribute('color')).toMatchObject({ count: p.count, itemSize: 4, normalized: true })
       }
-      for (const a of [p, normal]) expect(a.array.every(Number.isFinite)).toBe(true)
+      for (const attr of Object.values(g.attributes)) expect(attr.array.every(Number.isFinite)).toBe(true)
       g.computeBoundingSphere()
       expect(g.boundingSphere!.radius).toBeGreaterThan(0)
     })
     expect(count).toBeGreaterThanOrEqual(required.length)
+    if (name === 'armory') {
+      expect(finishes).toEqual(
+        new Set(['paint', 'edge', 'steel', 'dark', 'rubber', 'black', 'tritium', 'dot'])
+      )
+    }
   })
 }
+
+test('Slow optional glove textures do not keep the menu blank', async ({ page }) => {
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let pending = 0
+  await page.route('**/textures/glove-*.png', async (route) => {
+    pending++
+    await wait
+    await route.continue()
+  })
+  try {
+    await page.goto('/', { waitUntil: 'commit' })
+    await expect(page.locator('[data-act=start]')).toBeVisible({ timeout: 12000 })
+    await expect.poll(() => pending).toBe(2)
+  } finally {
+    release()
+    await page.waitForLoadState('load')
+  }
+})

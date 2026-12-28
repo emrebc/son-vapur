@@ -15,7 +15,7 @@ import { MouseLook } from './look'
 import { Display, LevelView } from './view'
 import { Accents } from './accents'
 import { AudioBus } from './audio'
-import { $, distress, hud, show, type Page } from './ui'
+import { $, distress, hud, show, syncSettings, type Page } from './ui'
 
 import { mobile, setupTouch } from './touch'
 import './touch.css'
@@ -47,10 +47,61 @@ const save = () => {
     /* private browser */
   }
 }
+let recovering: HTMLDialogElement | undefined
 const resize = () => display?.resize(config.quality)
+function offerReload(dialog: HTMLDialogElement) {
+  if (!dialog.open || dialog.querySelector('button')) return
+  const note = document.createElement('p')
+  note.textContent = 'Bağlantı düzelmezse sayfayı yenileyebilirsin. Bu bölümdeki konumun kaybolur.'
+  const button = document.createElement('button')
+  button.className = 'primary'
+  button.textContent = 'SAYFAYI YENİLE'
+  button.onclick = () => location.reload()
+  dialog.append(note, button)
+  button.focus()
+}
+function lostGraphics(e: Event) {
+  e.preventDefault()
+  if (recovering) return
+  if (page === 'loading') navigate('home')
+  else pause()
+  // Release resources while the old context is still lost. Its handles
+  // cannot be deleted by the fresh context on the restored event.
+  view?.dispose()
+  view = undefined
+  display.releaseGraphics()
+  const dialog = document.createElement('dialog')
+  dialog.className = 'graphics-wait'
+  dialog.setAttribute('aria-label', 'Görüntü kesildi')
+  dialog.textContent = 'Görüntü bağlantısı kesildi. Yeniden bağlanılıyor…'
+  dialog.oncancel = (e) => e.preventDefault()
+  document.body.append(dialog)
+  recovering = dialog
+  dialog.showModal()
+  const timer = setTimeout(() => offerReload(dialog), 4500)
+  dialog.onclose = () => clearTimeout(timer)
+}
+function restoredGraphics() {
+  // Three has rebuilt its GPU state. Refill render targets without resetting
+  // the player's position, ammunition, encounters or checkpoint.
+  if (!recovering) return
+  try {
+    display.restoreLighting()
+    resize()
+    if (run) view = new LevelView(display, run)
+  } catch {
+    offerReload(recovering)
+    return
+  }
+  recovering.close()
+  recovering.remove()
+  recovering = undefined
+}
 function init() {
   if (!display) {
     display = new Display(canvas)
+    canvas.addEventListener('webglcontextlost', lostGraphics)
+    canvas.addEventListener('webglcontextrestored', restoredGraphics)
     resize()
   }
 }
@@ -67,8 +118,7 @@ function refresh() {
       },
       (before) => {
         if (before !== config.weapon && run) {
-          run.reload = 0
-          run.cooldown = 0.2
+          run.equip()
         }
         save()
         audio.play('pickup')
@@ -119,6 +169,7 @@ function navigate(next: Page) {
 function createRun(i: number) {
   const next = new Run(i, config)
   next.sound = audio.play
+  next.impactSound = (impact) => audio.impact(impact, next.player, next.yaw)
   next.save = save
   return next
 }
@@ -128,10 +179,13 @@ function enter(level: LevelView) {
   events = new Accents(run.map, Date.now())
   navigate('play')
 }
-async function start(i: number) {
+let checkpointSurvey: Run['exploration']['survey'] | undefined
+async function start(i: number, checkpoint?: number) {
+  if (checkpoint === undefined) checkpointSurvey = undefined
+  else if (run?.index === i) checkpointSurvey = run.exploration.survey
   if (!chapters[i]) return
   navigate('loading')
-  const screen = (loading = new ChapterLoad($('#transit'), i, config.reduced))
+  const screen = (loading = new ChapterLoad($('#transit'), i, config.reduced, checkpoint))
   // Request relative mouse input in the same user gesture as the button,
   // before decoding and GPU work can consume the browser's activation.
   if (!mobile) look.capture()
@@ -144,6 +198,7 @@ async function start(i: number) {
     run = undefined
     init()
     const level = createRun(i)
+    if (checkpoint !== undefined) level.resumeCheckpoint(checkpoint, checkpointSurvey)
     await screen.district()
     next = await LevelView.prepare(display, level, screen.manager, (part) => screen.built(part))
     await screen.finish(display, next, sounds)
@@ -158,9 +213,10 @@ async function start(i: number) {
   }
 }
 function action(act: string) {
+  if (recovering) return
   if (page === 'loading') {
     if (act === 'home') navigate('home')
-    else if (act === 'load-retry' && loading) void start(loading.index)
+    else if (act === 'load-retry' && loading) void start(loading.index, loading.checkpoint)
     return
   }
   audio.unlock()
@@ -170,8 +226,8 @@ function action(act: string) {
     return
   }
   if (act === 'back') navigate(back)
-  if (act === 'start') start(config.completed === chapters.length ? 0 : config.unlocked)
-  if (act === 'retry') start(run!.index)
+  if (act === 'start') start(config.completed === chapters.length ? 0 : config.completed)
+  if (act === 'retry') start(run!.index, run!.state === 'dead' && run!.stage ? run!.checkpoint : undefined)
   if (act === 'resume') navigate('play')
   if (act === 'next') start(run!.index + 1)
   const id = Number(act.split('-')[1])
@@ -214,7 +270,11 @@ function settings(e: Event) {
     config.music = o.checked
     audio.music()
   }
-  if (o.id === 'reduced') config.reduced = o.checked
+  if (o.id === 'headMotion') config.headMotion = +o.value
+  if (o.id === 'reduced') {
+    config.reduced = o.checked
+    document.querySelector<HTMLSelectElement>('#headMotion')!.disabled = o.checked
+  }
   if (o.id === 'quality') {
     const changed = config.quality !== +o.value
     config.quality = +o.value
@@ -224,6 +284,7 @@ function settings(e: Event) {
       view = new LevelView(display, run)
     }
   }
+  syncSettings(config)
   save()
 }
 $('#menu').oninput = settings
@@ -249,7 +310,7 @@ for (const trigger of ['pointerdown', 'keydown'])
     { once: true }
   )
 addEventListener('keydown', (e) => {
-  if (e.repeat || document.querySelector('#shop-confirm[open]')) return
+  if (recovering || e.repeat || document.querySelector('#shop-confirm[open]')) return
   if (page !== 'play') {
     if (page === 'loading') {
       if (e.code === 'Escape') navigate('home')
@@ -269,7 +330,7 @@ addEventListener('keydown', (e) => {
       e.preventDefault()
       const buttons = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#menu :is(section,.start) button:enabled')
-      )
+      ).filter((button) => button.getClientRects().length !== 0)
       const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
       buttons[i < 0 ? 0 : (i + (e.code === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus()
     }
@@ -280,6 +341,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.code)
   if (e.code === 'Escape' || e.code === 'KeyP') pause()
   if (e.code === 'KeyB') navigate('shop')
+  if (e.code === 'KeyM' && !e.repeat) run!.showMap = !run!.showMap
   if (e.code === 'KeyR') run!.load()
   if (e.code === 'KeyF') {
     run!.flash = !run!.flash
@@ -319,6 +381,7 @@ function loop(now: number) {
   requestAnimationFrame(loop)
   const dt = Math.min(0.09, Math.max(0, (now - prev) / 1000))
   prev = now
+  if (recovering) return
   if (page === 'home' && config.music) {
     const status = $('.theme span')
     const title = !config.volume ? 'SESSİZ' : audio.soundtrack ? 'JENERİK AÇIK' : 'JENERİĞİ ÇAL'
@@ -334,7 +397,7 @@ function loop(now: number) {
   touch?.move()
   if (!paused) for (let t = dt; t > 0; t -= 1 / 90) run.update(Math.min(t, 1 / 90), input)
   if (!paused && run.state === 'live') events.tick(run.player, run.yaw, run.time, audio.accent)
-  audio.updateVoices()
+  audio.updateVoices(run.map, run.player, run.yaw)
   view.update(paused ? 0 : dt)
   hud(run)
   $('#lock-tip').hidden = !look.usingEdges || run.time > 5 || run.aim > 0.05 || run.shots > 0 || run.fighting

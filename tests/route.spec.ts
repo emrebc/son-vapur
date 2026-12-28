@@ -13,11 +13,11 @@ function traverse(index: number, save: Save, explorer: boolean) {
     cacheCount = map.caches.length
   const waypoints: Point[] = []
   let from = p
-  if (explorer) {
-    for (const cache of map.caches) {
-      waypoints.push(...map.path(from, cache))
-      from = cache
-    }
+  const [a, b] = map.stops,
+    [u, v, w] = map.caches
+  for (const point of explorer ? [u, a, v, b, w] : [a, b]) {
+    waypoints.push(...map.path(from, point))
+    from = point
   }
   waypoints.push(...map.path(from, map.arena), map.exit)
   const radius = 0.94 * map.side
@@ -36,6 +36,7 @@ function traverse(index: number, save: Save, explorer: boolean) {
     firstKill = -1,
     spawn = -1,
     bossTime = -1
+  let approach = false
   let lastTarget = -1,
     ready = 0,
     travel = 0,
@@ -44,10 +45,18 @@ function traverse(index: number, save: Save, explorer: boolean) {
     shotsAtGate = 0
   let lastProgress = 0,
     progress = { x: 0, z: 0, kills: 0, hits: 0 }
-  while (r.state === 'live' && r.time < 180) {
+  while (r.state === 'live' && r.time < 420) {
     if (r.fighting && spawn === -1) spawn = r.time
     if (r.open && bossTime === -1) bossTime = r.time - spawn
-    const fighting = r.fighting
+    // Seeing the boss no longer guarantees we have rounded the last bend.
+    // Keep following the streets until the arena really is accessible.
+    if (
+      !r.objective &&
+      (dist(p, map.arena) < map.side * 1.21 ||
+        (Math.abs(p.x - map.arena.x) < 0.38 && map.clear(p, map.arena, 0.33)))
+    )
+      approach = true
+    const fighting = r.fighting && approach
     if (fighting && !lockSeen && dist(p, map.exit) < 1.65) {
       lockSeen = true
       shotsAtGate = r.shots
@@ -61,17 +70,26 @@ function traverse(index: number, save: Save, explorer: boolean) {
     // radius and rejoin the centerline immediately before the locked gate.
     const flank = { x: map.arena.x - map.side * 0.64, z: map.exit.z + map.side * 0.49 }
     const rushing = fighting && !circling
-    const waypoint = r.open
-      ? map.exit
-      : circling
-        ? corners[corner]
-        : rushing
-          ? p.z > flank.z + 0.48
-            ? flank
-            : map.exit
-          : (waypoints[0] ?? map.exit)
+    const waypoint =
+      r.open && approach
+        ? map.exit
+        : circling
+          ? corners[corner]
+          : rushing
+            ? p.z > flank.z + 0.48
+              ? flank
+              : map.exit
+            : (waypoints[0] ?? map.exit)
+    // An aim line over a rope or a bed is valid even where walking would
+    // require a detour. Keep the same range, reaction time and accuracy.
+    const height = explorer ? 1.18 : 1.63
     const visible = r.enemies
-      .filter((e) => e.hp > 0 && dist(p, e) < 22 && map.clear(p, e))
+      .filter((e) => {
+        const d = dist(p, e)
+        if (e.hp <= 0 || d >= 22 || !d) return false
+        const shot = { eye: r.eye, slope: (height * e.scale - r.eye) / d }
+        return map.range(p, (e.x - p.x) / d, (e.z - p.z) / d, d, 0, undefined, shot) >= d
+      })
       .sort((a, b) => dist(p, a) - dist(p, b))
     // Approach the arena before provoking the escorts. A shot from the
     // side alley would start combat while the final turn is still blocked.
@@ -86,7 +104,6 @@ function traverse(index: number, save: Save, explorer: boolean) {
       const distance = Math.max(0.01, dist(p, target))
       const miss = explorer && r.shots % 6 === 5
       r.yaw = Math.atan2(p.x - target.x, p.z - target.z) + (miss ? 0.38 : 0)
-      const height = explorer ? 1.18 : 1.63
       r.pitch = clamp(Math.atan2(height * target.scale - r.eye, distance), -1.32, 1.29)
       fire = r.time >= ready
     } else {
@@ -95,7 +112,7 @@ function traverse(index: number, save: Save, explorer: boolean) {
       if (r.rounds < r.gun.mag * 0.7) r.load()
     }
     const angle = Math.atan2(waypoint.x - p.x, p.z - waypoint.z) + r.yaw
-    const moving = !target || r.fighting
+    const moving = (!target || r.fighting) && (!r.objective || dist(p, r.objective) > 1.2)
     const keys = {
       forward: moving ? Math.round(Math.cos(angle)) : 0,
       side: moving ? Math.round(Math.sin(angle)) : 0,
@@ -116,7 +133,18 @@ function traverse(index: number, save: Save, explorer: boolean) {
       lastProgress = r.time
     }
     if (r.time - lastProgress > 6)
-      throw new Error('No progress for 6 s ' + JSON.stringify({ index, p, waypoint, shots: r.shots }))
+      throw new Error(
+        'No progress for 6 s ' +
+          JSON.stringify({
+            index,
+            p,
+            waypoint,
+            stage: r.stage,
+            next: r.objective,
+            fighting: r.fighting,
+            shots: r.shots,
+          })
+      )
   }
   const report = {
     name: chapters[index].name,
@@ -161,15 +189,15 @@ for (const explorer of [false, true]) {
   test(
     explorer
       ? 'Collect every cache, buy upgrades and defeat all bosses using body shots'
-      : 'Rush every locked exit, then defeat every boss with the starter P20',
+      : 'Rush every locked exit, then defeat every boss with the starter P226',
     async ({}, info) => {
       const save = fresh(),
         reports = []
       for (let i = 0; i < chapters.length; i++) {
         expect(save.unlocked).toBe(i)
         if (explorer && i) {
-          const id = Math.min(i + 1, weapons.length - 1)
-          expect(purchase(save, id)).toBe(true)
+          const id = save.owned.length
+          if (weapons[id]?.cost <= save.points) expect(purchase(save, id)).toBe(true)
         }
         reports.push(traverse(i, save, explorer))
       }

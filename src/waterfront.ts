@@ -1,3 +1,6 @@
+import { banks } from './bosphorus'
+import { checkerPlate, deckWear, pierEdge, scuppers, yardNotice } from './marineDeck'
+import { chapters } from './campaign'
 import * as T from 'three'
 import { createSeededRandom } from './random'
 import type { District } from './map'
@@ -10,7 +13,7 @@ const iron = 0x17232b,
 
 // Perturb normals in world space to avoid seams at each cell. Leave all
 // specular light transport to Three's standard material, including the torch.
-function water(k: Kit, time: T.Uniform<number>, underground: boolean, rings?: T.Uniform<T.Vector3[]>) {
+export function water(k: Kit, time: T.Uniform<number>, underground: boolean, rings?: T.Uniform<T.Vector3[]>) {
   const surface = new T.MeshStandardMaterial({
     color: underground ? 0x1c3832 : 0x20566b,
     roughness: underground ? 0.213 : 0.265,
@@ -88,7 +91,7 @@ function water(k: Kit, time: T.Uniform<number>, underground: boolean, rings?: T.
   }
   surface.customProgramCacheKey = () => (underground ? 'vault-water' : 'strait-water')
   k.at({ x: 0, z: -48 })
-  k.sheet(surface, 0xffffff, 0, underground ? -0.012 : -0.724, 0, 242, 235, -PI / 2)
+  k.sheet(surface, 0xffffff, 0, underground ? -0.012 : -0.724, -104, 360, 530, -PI / 2)
   return surface
 }
 
@@ -164,7 +167,7 @@ export function cistern(k: Kit, map: District, time: T.Uniform<number>, rings: T
     k.at(wall, (-wall.dir * PI) / 2)
     const rear =
       wall.dir === 0 && Math.abs(map.exit.x - wall.x) < 0.2 && Math.abs(map.exit.z - wall.z) < s * 0.44
-    k.box(k.brick, 0x987151, 0, 4, -0.435, s + 0.064, 8.62, 0.866)
+    k.wall(k.brick, 0x987151, 0, 4, -0.435, s + 0.064, 8.62, 0.866)
 
     arch(0.115, 0.61, 21)
     const x = s * 0.5
@@ -281,36 +284,69 @@ export function cistern(k: Kit, map: District, time: T.Uniform<number>, rings: T
       )
     }
   })
-  // The four vault intersections are suspended from the crown by iron
-  // ties. A maintenance catwalk and two offset chains cross the arena high
-  // above the player's path so no new collision boundaries are required.
+  // One continuous elliptical stone rib for the full open span, from
+  // springer to springer. Short arches in each cell used to terminate in
+  // mid-air wherever four walkable cells met.
+  function span(x: number, z: number, dx: number, dz: number) {
+    const joins = (t: number) =>
+      map.at(x - dz * t, z + dx * t) && map.at(x + dx * s - dz * t, z + dz * s + dx * t)
+    if (!joins(0) || joins(-s)) return
+    let count = 1
+    while (joins(count * s)) count++
+    const centre = ((count - 1) * s) / 2
+    k.at({ x: x - dz * centre, z: z + dx * centre }, dx ? -PI / 2 : 0)
+    if (count === 1) return arch(-s / 2, 0.671, 18)
+    const n = count * 13
+    const point = (j: number) => [
+      Math.cos((j * PI) / n) * ((count * s) / 2 - 0.225),
+      4.43 + Math.sin((j * PI) / n) * 2.986,
+    ]
+    for (let j = 0; j < n; j++) {
+      const [x1, y1] = point(j),
+        [x2, y2] = point(j + 1)
+      k.box(
+        k.stone,
+        j % 5 ? 0xa97f5b : 0xc39468,
+        (x1 + x2) / 2,
+        (y1 + y2) / 2,
+        -s / 2,
+        Math.hypot(x2 - x1, y2 - y1) + 0.009,
+        0.62,
+        0.721,
+        0,
+        0,
+        Math.atan2(y2 - y1, x2 - x1)
+      )
+    }
+  }
   k.at(map.arena)
   for (const a of [-1, 1]) {
     for (const b of [-1, 1]) {
-      const x = a * s * 0.5,
-        z = b * s * 0.5
-      k.box(k.stone, 0x8c593a, x, 4.483, z, 0.961, 0.306, 0.964)
-      k.box(k.alloy, 0x684631, x, 4.246, z, 0.694, 0.191, 0.69)
-      k.pipe(0x684631, x, 5.911, z, 0.229, 3.46)
-      k.pipe(0xbc955b, x, 4.102, z, 0.498, 0.178)
-      k.pipe(iron, x, 3.835, z, 0.058, 0.413)
+      const x = (a * s) / 2,
+        z = (b * s) / 2
+      k.pipe(iron, x, 5.51, z, 0.046, 3.86)
+      for (const y of [3.93, 4.17, 6.68]) k.pipe(0x99754d, x, y, z, 0.103, 0.128)
       k.part(cup, k.metal, 0xa66a34, x, 3.568, z, 0.815, 1, 0.815, PI)
       k.part(lamp, k.light, 0xffaa59, x, 3.394, z, 0.142, 0.117, 0.142)
       k.sheet(k.bloom, 0xff993c, x, 3.339, z + 0.159, 1.48, 1.32)
       k.lamp(x, 3.165, z, 0xffa85c, 35, 8.1)
     }
-    k.box(k.alloy, 0x684631, 0, 4.939, 0.426 * a - 3.494, s * 3, 0.224, 0.128)
-    line(k, [a * 3.5, 4.193, -3.5], [a * 3.5, 4.193, 3.5], 0.639, 0.035, iron)
+    line(k, [(a * s) / 2, 4.17, -s / 2], [(a * s) / 2, 4.17, s / 2], 0.51, 0.023, iron)
   }
-  for (let i = -30; i <= 30; i++) k.box(k.metal, iron, i * 0.338, 5.053, -3.494, 0.193, 0.081, 0.962)
   let i = 0
   for (const p of map.cells.values()) {
     k.at(p)
     k.box(k.brick, 0x70523b, 0, 7.782, 0, s, 0.658, s)
-    if (map.at(p.x, p.z - s)) arch(-s / 2, 0.671, 18)
-    if (map.at(p.x + s, p.z)) {
-      k.at(p, -PI * 0.5)
-      arch(-s / 2, 0.671, 18)
+    span(p.x, p.z, 0, -1)
+    span(p.x, p.z, 1, 0)
+    if (i % 6 === 1) {
+      // Cold service grilles alternate with the warm suspended lamps.
+      k.at(p)
+      k.box(k.metal, iron, 0.41, 7.411, 0, 1.821, 0.193, 1.244)
+      k.box(k.light, 0x90d5da, 0.41, 7.31, 0, 1.672, 0.029, 1.147)
+      for (let j = -3; j <= 3; j++) k.box(k.metal, iron, 0.41 + j * 0.235, 7.249, 0, 0.066, 0.115, 1.213)
+      k.lamp(0.41, 5.17, 0, 0x82d9e3, 54, 10.8)
+      k.sheet(k.bloom, 0x53868a, 0.41, 0.012, 0, s * 0.63, s * 0.8, -PI / 2)
     }
     if (++i % 3 === 0) {
       k.at(p)
@@ -323,35 +359,12 @@ export function cistern(k: Kit, map: District, time: T.Uniform<number>, rings: T
   }
   return lake
 }
-function skyline(k: Kit, map: District) {
-  k.at({ x: map.arena.x, z: map.exit.z - 29 })
-  const dome = new T.SphereGeometry(1, 20, 10, 0, PI * 2, 0, PI / 2)
-  const point = new T.ConeGeometry(1, 1, 16)
-  for (let i = 0; i < 86; i++) {
-    const x = i * 1.78 - 80,
-      h = 1.517 + k.rng() ** 2 * 6.082,
-      z = k.rng() * 8 - 3
-    k.box(k.flat, 0x394558, x, h * 0.5 - 1.12, z, 2.627, h, 2.768)
-    for (let l = 0; l < 4; l++)
-      if (k.rng() > 0.55)
-        k.box(k.light, 0xf7bf69, x + 0.836 - l * 0.542, h - 2.12, z + 1.396, 0.248, 0.311, 0.039)
-  }
-  for (const center of [-32, 18]) {
-    k.box(k.stone, 0x4c5663, center, 2.251, 3, 9.42, 6.71, 6.41)
-    k.part(dome, k.flat, 0x374759, center, 5.519, 3, 4.198, 3.627, 4.198)
-    k.pipe(0x996742, center, 9.536, 3, 0.098, 1.242)
-    for (const a of [-1, 1]) {
-      k.part(dome, k.flat, 0x374759, center + 3.333 * a, 5.418, 5.841, 2.321, 1.898, 2.321)
-      for (const j of [0, 1]) {
-        const x = center + a * (5.29 + j * 1.415),
-          h = 12.838 - j * 1.913
-        k.pipe(0x5d6875, x, h * 0.5, 2, 0.498, h)
-        for (let m = 0; m < 3; m++) k.pipe(0x3d4756, x, h - m * 1.911 - 0.432, 2, 0.811, 0.169)
-        k.part(point, k.flat, 0x293546, x, h + 1.487, 2, 0.37, 3.003, 0.37)
-      }
-    }
-  }
+export function skyline(k: Kit, map: District) {
+  // Preserve the independent scenery stream formerly consumed by the skyline.
+  for (let i = 0; i < 86 * 6; i++) k.rng()
+  banks(k, map)
 }
+
 // A parabolic catenary approximation for stays, halyards and dock lines.
 function line(k: Kit, a: number[], b: number[], sag: number, width: number, color: number) {
   let [x, y, z] = a
@@ -921,118 +934,10 @@ function container(
 }
 // The harbour turns east into the Golden Horn. The near wharf and the
 // neighbourhood climbing behind it also occlude the sky in reflections.
-function oppositeBank(k: Kit) {
-  const rand = createSeededRandom(2772),
-    facade = createSeededRandom(6597)
-  const roofs = createSeededRandom(764)
-  const pitch = new T.ConeGeometry(0.707, 1, 4).rotateY(PI / 4)
-  // All four roof faces share the same light, with an eave over the facade.
-  const stucco = [0xb18d75, 0xc5a478, 0x85877d, 0x876a57, 0xc2baaa]
-  const terracotta = [0x794534, 0x915944, 0x673a2a, 0x54484a]
-  const dome = new T.SphereGeometry(1, 18, 9, 0, 2 * PI, 0, PI / 2)
-  const needle = new T.ConeGeometry(1, 1, 12)
+export function oppositeBank(k: Kit) {
+  const rand = createSeededRandom(2772)
   for (const side of [-1, 1]) {
     k.at({ x: side > 0 ? 60 : -51, z: -41 }, (-side * PI) / 2)
-    k.box(k.flat, 0x374350, 0, -0.68, 1, 190, 2.26, 2.15)
-    for (let tier = 0; tier < 3; tier++) {
-      for (let i = -35; i <= 35; i++) {
-        const x = i * 2.71 + rand(),
-          z = -6.9 * tier - 1.7 + rand() * 2
-        const hill = (0.53 + 0.47 * Math.sin(x * 0.105 + 0.49 * side)) * tier * 4.2
-        const height = 1.35 + hill + rand() ** 2 * 4.87 + tier * 1.16
-        const tone = [0x394759, 0x4c4544, 0x514442, 0x3e4a4a][(i + 35) & 3]
-        const frontage = 2.39 + rand() * 0.73
-        const painted = tier === 0 ? stucco[Math.floor(facade() * stucco.length)] : tone
-        k.box(k.flat, painted, x, height / 2 - 0.6, z, frontage, height + 1.12, 3.6)
-        if (tier < 2 && facade() > 0.14) {
-          const fall = 0.39 + facade() * 0.62
-          k.part(
-            pitch,
-            k.flat,
-            terracotta[Math.floor(facade() * 4)],
-            x,
-            height + fall * 0.5 - 0.071,
-            z,
-            frontage + 0.26,
-            fall,
-            3.86
-          )
-          k.box(k.flat, 0x311f1d, x, height - 0.098, z + 1.839, frontage + 0.19, 0.083, 0.119)
-        }
-        if (tier) {
-          if (tier === 2 && roofs() > 0.26) {
-            const h = 0.55 + 0.6 * roofs()
-            k.part(
-              pitch,
-              k.flat,
-              terracotta[Math.floor(roofs() * 4)],
-              x,
-              height + h * 0.5 - 0.07,
-              z,
-              frontage + 0.15,
-              h,
-              3.74
-            )
-          }
-          if (roofs() > 0.22) {
-            // Only the upper storeys of the hill are visible through the sea mist.
-            for (let y = height - 0.69; y > Math.max(height - 4.86, 0.5); y -= 1.36) {
-              for (let n = -1; n <= 1; n++) {
-                const lamp = roofs() > 0.951
-                k.box(
-                  lamp ? k.light : k.flat,
-                  lamp ? 0xebac5a : 0x101b20,
-                  x + n * 0.776,
-                  y,
-                  z + 1.82,
-                  0.39,
-                  0.695,
-                  0.055
-                )
-              }
-            }
-          }
-        }
-        if (!tier) {
-          const balcony = facade() > 0.52
-          for (let row = height - 0.74; row > 0.48; row -= 1.27) {
-            if (balcony && row > 1.69)
-              k.box(k.flat, 0x998471, x, row - 0.43, z + 1.89, frontage * 0.85, 0.14, 0.36)
-            for (let col = -1; col <= 1; col++) {
-              const lit = facade() < 0.094
-              k.box(
-                lit ? k.light : k.flat,
-                lit ? 0xffc16d : 0x16222a,
-                x + col * frontage * 0.289,
-                row,
-                z + 1.819,
-                0.377,
-                0.668,
-                0.047
-              )
-            }
-          }
-        }
-        if (i % 3) k.box(k.flat, 0x2d3a45, x + 0.68, height + 0.42, z, 0.398, 0.91, 0.488)
-        if (!tier && rand() > 0.61) k.pipe(0x93816f, x - 0.49, height + 0.433, z, 0.042, 1.514)
-      }
-    }
-    const cx = side === 1 ? 38 : 7
-    k.box(k.flat, 0x333938, cx, 4.32, -4.32, 7.26, 8.74, 5.9)
-    k.part(dome, k.flat, 0x203340, cx, 8.6, -4.32, 3.64, 3.95, 3.64)
-    k.pipe(0x39484d, cx, 8.45, -4.32, 7.48, 0.52)
-    k.pipe(0x977748, cx, 12.79, -4.32, 0.094, 0.879)
-    for (let bay = -3; bay <= 3; bay++) {
-      k.box(k.flat, 0x151e26, cx + bay * 0.925, 7.195, -1.34, 0.426, 1.37, 0.117)
-      k.part(dome, k.flat, 0x151e26, cx + bay * 0.925, 7.87, -1.34, 0.218, 0.313, 0.081)
-    }
-    for (const j of [-1, 1]) {
-      const x = cx + j * 4.26
-      k.part(dome, k.flat, 0x253544, cx + j * 2.494, 7.86, -2.93, 2.31, 2.62, 2.31)
-      k.pipe(0x434957, x, 7.67, -3.84, 0.37, 15.46)
-      for (const y of [12.17, 13.64, 14.92]) k.pipe(0x2a3b44, x, y, -3.84, 0.63, 0.16)
-      k.part(needle, k.flat, 0x2c3846, x, 16.65, -3.84, 0.27, 2.62, 0.27)
-    }
     // Workboats are moored beyond the playable quay.
     for (let j = 0; j < 3; j++) {
       const x = -49 + 44 * j + rand() * 14,
@@ -1047,20 +952,250 @@ function oppositeBank(k: Kit) {
   }
 }
 
+function dryDock(k: Kit, map: District) {
+  const rust = 0xb34b25,
+    paint = 0xdba63e
+  // The service ramp terminates on an apron backed by a repair shed.
+  k.at({ x: map.exit.x, z: map.exit.z - ferryOffset })
+  k.box(k.aged, 0x423f38, 0, 0.16, -1, 26, 2.53, 9.75)
+  k.box(k.metal, 0x50605c, 0, 5.36, -3.64, 23, 7.92, 6)
+  k.box(k.shutter, 0x686754, 0, 4.283, -0.579, 6.46, 5.76, 0.131)
+  k.box(k.aged, 0x272c29, 0, 7.95, -0.289, 8.926, 1.107, 0.156)
+  k.label('HALİÇ  /  BAKIM ATÖLYESİ', '#20483e', '#efe3c9', 0, 7.95, -0.19, 8.735, 0.921)
+  k.box(k.aged, 0x303b40, 0, 9.45, -3.32, 24, 0.472, 7.71)
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 3; j++) {
+      const x = side * (3.54 + 3.816 * j)
+      k.box(k.aged, rust, x, 5.3, -0.5, 0.365, 7.845, 0.35)
+      if (j < 2)
+        for (let a = -1; a <= 1; a++) {
+          const px = x + side * 1.9 + a * 1.11
+          k.box(k.glass, 0x213137, px, 5.646, -0.572, 1.02, 1.853, 0.175)
+          k.box(k.metal, 0x677a76, px, 5.696, -0.452, 1.061, 0.071, 0.081)
+        }
+    }
+    k.box(k.light, 0xffc36b, side * 3.49, 6.371, -0.259, 0.196, 0.552, 0.184)
+    k.lamp(side * 3.49, 6.225, 0.07, 0xffb056, 31, 8.04)
+  }
+  // Cantilever hoist outside the walkable width. The hook never enters
+  // the player's headroom, even at the edge of the service lane.
+  k.at({ x: 0, z: -9.18 })
+  for (const a of [-1, 1]) {
+    const x = a * 4.01
+    k.box(k.aged, 0x444443, x, -0.284, 0, 1.186, 1.24, 2.12)
+    for (const z of [-0.51, 0.51]) {
+      k.box(k.aged, rust, x, 3.286, z, 0.455, 6.248, 0.47)
+      k.box(k.aged, rust, a * 3.154, 5.304, z, 0.249, 2.81, 0.318, 0, 0, a * 0.677)
+      k.box(k.metal, 0x4b3731, x, 1.005, z, 0.526, 1.453, 0.521)
+    }
+    k.box(k.aged, rust, 0, 6.56, a * 0.539, 9.69, 0.763, 0.47)
+    k.box(k.alloy, 0x9f673b, 0, 6.167, a * 0.539, 9.81, 0.105, 0.626)
+    k.box(k.light, 0xffd99a, a * 2.226, 6.014, 0.576, 1.175, 0.083, 0.281)
+    k.lamp(a * 2.226, 5.667, 0.627, 0xffb76e, 38, 8)
+    k.box(k.aged, 0x24282a, 0, 7.07, a * 0.756, 9.678, 0.071, 0.079)
+    for (let i = -4; i <= 4; i++) k.pipe(iron, i * 1.14, 7.369, a * 0.756, 0.051, 0.835)
+    k.box(k.aged, iron, 0, 7.792, a * 0.756, 9.677, 0.074, 0.086)
+  }
+  k.label('KURU HAVUZ   02', '#6e2717', '#ffe7b3', -2.29, 6.56, 0.793, 2.94, 0.51)
+  yardNotice(k)
+  k.box(k.aged, 0x3b3835, 2.41, 5.965, 0, 1.49, 0.524, 1.341)
+  for (const a of [-1, 1]) k.pipe(iron, 2.41 + a * 0.294, 4.856, 0.061, 0.048, 1.95)
+  k.round(k.aged, paint, 2.41, 3.71, 0, 1.062, 0.588, 0.45)
+  for (let j = -2; j <= 2; j++)
+    k.box(k.metal, iron, 2.41 + j * 0.193, 3.72, 0.232, 0.102, 0.53, 0.021, 0, 0, -0.341)
+  const hook = new T.TorusGeometry(0.225, 0.066, 7, 17, 4.49)
+  k.part(hook, k.alloy, 0x62514a, 2.41, 3.218, 0, 1, 1, 1, 0, 0, 1.519)
+}
+
+// Riveted machine shop on the landward side of the dock. Leave the crane
+// legs between the foundations and the edge of the collision lane.
+function machineShop(k: Kit, bay: number, span: number) {
+  const frame = 0x303a3a,
+    rust = 0x8a4930
+  k.box(k.stone, 0x55534d, 0, -0.42, -2.95, span, 0.84, 6.12)
+  k.box(k.aged, 0x4f6061, 0, 3.18, -3.45, span, 6.37, 4.54)
+  k.wall(k.stone, 0x69665b, 0, 0.45, -1.12, span, 0.92, 0.28)
+  k.box(k.aged, frame, 0, 6.37, -3.25, span, 0.22, 5.53)
+  for (const x of [-3.32, 3.32]) {
+    k.box(k.alloy, rust, x, 3.02, -0.97, 0.28, 6.1, 0.42)
+    k.box(k.metal, frame, x, 0.49, -0.97, 0.43, 0.98, 0.56)
+    k.box(k.aged, rust, x, 5.71, -0.55, 0.125, 1.39, 0.16, 0.72)
+  }
+  // Soot-dark panes, broken lighting and a roller door in the central bay.
+  if (bay === 1) {
+    k.box(k.shutter, 0x66716e, 0, 2.52, -0.92, 5.82, 5.06, 0.21)
+    k.box(k.aged, frame, 0, 5.16, -0.83, 6.19, 0.39, 0.53)
+    k.label('MAKİNE ATÖLYESİ', '#163840', '#fff1cf', -0.65, 4.33, -0.79, 3.61, 0.52)
+    // Serial and inspection cover belong to the door, not the gantry.
+    k.box(k.aged, frame, 2.08, 2.01, -0.78, 1.12, 0.53, 0.096)
+    k.label('M • 02', '#e9bc53', '#211b17', 2.08, 2.01, -0.725, 1.04, 0.44)
+  } else {
+    for (let j = -3; j <= 3; j++) {
+      const x = j * 0.86
+      for (let i = 0; i < 4; i++) {
+        const lit = (j + bay * 3 + 9) % 5 < 2 && i > 0
+        k.box(
+          lit ? k.light : k.glass,
+          lit ? (i === 3 ? 0x826447 : 0xbf8653) : 0x192b32,
+          x,
+          1.49 + i * 0.946,
+          -1.138,
+          0.82,
+          0.89,
+          0.082
+        )
+      }
+      k.box(k.metal, frame, x - 0.432, 2.91, -1.029, 0.076, 3.91, 0.103)
+    }
+    for (let j = 0; j <= 4; j++) k.box(k.aged, frame, 0, 1.013 + j * 0.946, -1.032, 6.27, 0.082, 0.141)
+    if (bay === 0) k.lamp(0.28, 2.66, -0.54, 0xffa260, 16, 6)
+  }
+  for (const h of [5.61, 5.94]) {
+    k.pipe(h > 5.9 ? 0x966335 : 0x61554d, 0, h, -0.554, 0.179, span, 0, PI / 2)
+    for (const side of [-1, 1]) k.pipe(frame, side * 2.04, h, -0.554, 0.236, 0.134, 0, PI / 2)
+  }
+  k.box(k.metal, frame, 0, 0.144, -0.18, span, 0.287, 0.26)
+  for (let j = -7; j <= 7; j++)
+    k.box(k.aged, 0xeeae31, j * 0.44, 0.15, -0.043, 0.22, 0.325, 0.018, 0, 0, -0.53)
+}
+
+// Rigid safety rails and welded toe boards distinguish the working dock
+// from the passenger pier's cast bollards, rope and life rings.
+function dockRail(k: Kit, span: number, index: number) {
+  const ochre = 0xd09332,
+    blue = 0x374c50
+  k.box(k.aged, blue, 0, 0.079, 0.02, span, 0.15, 0.124)
+  for (const h of [0.55, 1.05]) k.pipe(ochre, 0, h, 0, 0.077, span, 0, PI / 2)
+  for (let i = -2; i <= 2; i++) {
+    const x = (i * span) / 4
+    k.pipe(ochre, x, 0.53, 0, 0.082, 1.07)
+    k.box(k.alloy, blue, x, 0.083, 0, 0.209, 0.161, 0.287)
+    k.box(k.aged, blue, x, 0.298, 0, 0.126, 0.25, 0.116)
+    k.contact(x, 0, 0.051, 0.38, 0.36)
+  }
+  if (index % 4 === 0) {
+    k.box(k.aged, blue, 0, 0.73, 0.053, 1.77, 0.449, 0.075)
+    k.label('YÜK SAHASI', '#bf7920', '#171b1e', 0, 0.733, 0.095, 1.654, 0.369)
+  }
+}
+
+// Double-sided enamel clock just outside the passage. Its hands read the
+// chapter opening time, like the stopped clocks inside the city.
+function pierClock(k: Kit) {
+  k.at({ x: 3.52, z: -6.32 }, -0.24)
+  const paint = 0x174c4f,
+    brass = 0xb5833b,
+    face = 0xffedc1
+  k.pipe(paint, 0, 1.694, 0, 0.168, 3.388)
+  k.pipe(paint, 0, 0.39, 0, 0.343, 0.78)
+  for (const y of [0.09, 0.66, 0.815, 2.25, 2.63]) k.pipe(brass, 0, y, 0, y < 1 ? 0.381 : 0.211, 0.076)
+  k.part(k.wheel, k.aged, paint, 0, 3.385, 0, 1.49, 0.294, 1.49, PI / 2)
+  for (const side of [-1, 1]) {
+    k.part(k.wheel, k.alloy, brass, 0, 3.385, side * 0.163, 1.38, 0.052, 1.38, PI / 2)
+    k.part(k.wheel, k.light, face, 0, 3.385, side * 0.192, 1.27, 0.028, 1.27, PI / 2)
+    for (let j = 0; j < 12; j++) {
+      const angle = (side * j * PI) / 6
+      k.box(
+        k.metal,
+        iron,
+        0.542 * Math.sin(angle),
+        3.385 + 0.542 * Math.cos(angle),
+        side * 0.213,
+        0.038,
+        j % 3 ? 0.089 : 0.143,
+        0.011,
+        0,
+        0,
+        -angle
+      )
+    }
+    for (const [turn, length, width] of [
+      [6.2 / 12, 0.354, 0.061],
+      [12 / 60, 0.478, 0.04],
+    ]) {
+      const angle = side * turn * PI * 2
+      k.box(
+        k.metal,
+        iron,
+        0.5 * length * Math.sin(angle),
+        3.385 + 0.5 * length * Math.cos(angle),
+        side * 0.235,
+        width,
+        length,
+        0.034,
+        0,
+        0,
+        -angle
+      )
+    }
+    k.pipe(iron, 0, 3.385, side * 0.261, 0.114, 0.082, PI / 2)
+  }
+  k.pipe(brass, 0, 4.181, 0, 0.141, 0.213)
+  k.oval(k.alloy, brass, 0, 4.33, 0, 0.148, 0.202, 0.148)
+  k.box(k.aged, paint, 0, 2.041, 0, 1.82, 0.433, 0.136)
+  k.label('SON İSKELE', '#164447', '#fff4cb', 0, 2.042, 0.078, 1.764, 0.39)
+  k.label('SON İSKELE', '#164447', '#fff4cb', 0, 2.042, -0.078, 1.764, 0.39, PI)
+  // The ticket counter is ahead, along the first straight. Keep the
+  // return face clear so a player walking back isn't pointed out to sea.
+  k.box(k.metal, brass, 0, 1.584, 0.074, 1.246, 0.344, 0.115)
+  k.label('GİŞE   ↑', '#f0dcac', '#134044', 0, 1.584, 0.139, 1.174, 0.287)
+  for (const a of [-1, 1]) k.box(k.aged, paint, a * 0.289, 1.27, 0.066, 0.652, 0.048, 0.063, 0, 0, a * 0.47)
+}
+
 export function harbour(k: Kit, map: District, time: T.Uniform<number>) {
   const lake = water(k, time, false)
   skyline(k, map)
   oppositeBank(k)
-  ferry(k, map)
+  const repair = chapters[map.chapter].key === 'tersane'
+  if (repair) dryDock(k, map)
+  else {
+    ferry(k, map)
+    pierClock(k)
+  }
   const s = map.side,
     wood = k.wood,
     wear = portWear()
+  const tread = repair ? checkerPlate(k) : null
+  const drain = scuppers(k)
+  if (!repair) deckWear(wood, false)
   // These nail heads are only 36 mm across. The surrounding timber covers
   // their entire shank, so do not send hidden cylinder walls to three passes.
   const nail = new T.CircleGeometry(0.018, 8).rotateX(-PI * 0.5)
   nail.userData.detail = true
   for (const p of map.cells.values()) {
     k.at(p)
+    if (repair) {
+      k.box(k.aged, 0x2b3439, 0, -0.516, 0, s, 0.946, s)
+      // Recessed service rails with fishplates, rivets and a safe lane.
+      for (let i = -2; i <= 2; i++) {
+        const z = (i * s) / 5
+        for (let j = -1; j <= 1; j++) {
+          const x = (j * s) / 3
+          k.box(
+            j === 0 ? tread! : k.metal,
+            j === 0 ? 0xd2dadc : (Math.round(p.z / s) + i + j) % 3 ? 0x727a7b : 0x656663,
+            x,
+            -0.031,
+            z,
+            s / 3 - 0.014,
+            0.059,
+            s / 5 - 0.013
+          )
+          for (const a of [-1, 1])
+            k.part(nail, k.alloy, 0x938271, x + a * 1.078, 0.001, z - 0.582, 1.29, 1, 1.29)
+        }
+      }
+      for (const a of [-1, 1]) {
+        k.box(k.aged, 0x403936, a * 2.381, 0.007, 0, 0.211, 0.023, s)
+        k.box(k.alloy, 0x91857e, a * 2.381, 0.027, 0, 0.101, 0.024, s)
+        k.box(k.aged, 0xd19835, a * 2.066, 0.002, 0, 0.128, 0.008, s - 0.018)
+        for (let j = 0; j < 3; j++) {
+          k.box(k.alloy, 0x756053, a * 2.38, 0.014, (j - 1) * 2.338, 0.328, 0.028, 0.143)
+          k.sheet(wear.corrosion, 0x926142, a * 2.53, 0.003, (j - 1) * 2.338, 0.618, 0.617, -PI / 2)
+        }
+      }
+      continue
+    }
     k.box(k.flat, 0x1b2227, 0, -0.527, 0, s, 0.901, s)
     for (let i = 0; i < 23; i++) {
       const z = ((i - 11) * s) / 23
@@ -1170,7 +1305,7 @@ export function harbour(k: Kit, map: District, time: T.Uniform<number>) {
         k.pipe(0xc2ae82, side * 1.17, 1.846, -1.397, 0.056, 3.441, PI / 2 + 0.396)
       }
       k.box(k.alloy, 0x49524f, 0, 3.547, 0.271, 2.951, 0.573, 0.216)
-      k.label('TAHLİYE', '#064436', '#b3ffb4', 0, 3.548, 0.388, 2.521, 0.428)
+      k.label(repair ? 'RIHTIM' : 'TAHLİYE', '#064436', '#b3ffb4', 0, 3.548, 0.388, 2.521, 0.428)
       return
     }
     if (arena && p.dir === 0) {
@@ -1229,13 +1364,35 @@ export function harbour(k: Kit, map: District, time: T.Uniform<number>) {
         }
       }
     }
-    const cargo = !arena && ((p.dir === 3 && p.z <= 0) || (p.dir === 1 && i % 5 === 0))
+    if (repair && !arena && p.dir === 3 && p.x === -s / 2 && p.z <= 0 && p.z >= -2 * s) {
+      machineShop(k, Math.round(-p.z / s), s)
+      return
+    }
+    const cargo = !arena && !p.rail
     if (cargo) {
       k.box(k.stone, 0x4c555b, 0, -0.56, -1.342, s, 1.114, 2.956)
       for (const a of [-1, 1]) k.pipe(0x414c51, a * 2.93, -0.594, -2.615, 0.416, 1.363)
-      container(k, folds, wear, 0, 1.311, [0xb85631, 0x286676, 0x8e3735][i % 3], i)
-      if (i % 3 === 1) container(k, folds, wear, 0.088, 3.944, 0xa57636, i)
+      const colors = repair ? [0x415555, 0xb57934, 0x536361] : [0xb85631, 0x286676, 0x8e3735]
+      const serial = repair ? i + 151 : i
+      container(k, folds, wear, 0, 1.311, colors[i % 3], serial)
+      if (i % 3 === (repair ? 0 : 1))
+        container(k, folds, wear, 0.088, 3.944, repair ? 0x6e3626 : 0xa57636, serial)
     } else {
+      if (repair && !arena) {
+        dockRail(k, s, i)
+        drain(1.31, 0.383)
+        if (i % 4 === 0) {
+          k.pipe(iron, -2.61, 1.865, 0.055, 0.105, 3.73)
+          k.box(k.aged, iron, -2.61, 3.72, 0.144, 0.632, 0.261, 0.328, -0.46)
+          k.box(k.light, 0xffda88, -2.61, 3.655, 0.304, 0.502, 0.184, 0.063, 0.46)
+          k.lamp(-2.61, 3.47, 0.553, 0xffb775, 16, 7)
+        }
+        return
+      }
+      if (!repair && !arena) {
+        pierEdge(k, s)
+        drain(-1.05, 0.385)
+      }
       for (let j = -2; j <= 2; j++) {
         const x = (j * s) / 4
         const a = (-p.dir * PI) / 2

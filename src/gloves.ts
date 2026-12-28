@@ -1,13 +1,36 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createModelLoader } from './modelLoader'
 import { createSeededRandom } from './random'
 
 // Geometry remains on the CPU until the first weapon is drawn. Every rig
 // owns its GPU copies so dropping a scene never invalidates another pose.
 const library = new Map<string, T.BufferGeometry>()
-if (typeof document !== 'undefined') {
+const finishes: (T.Texture | null)[] = [null, null, null]
+
+async function loadFinish(name: string) {
   try {
-    const file = await new GLTFLoader().loadAsync('./models/gloves.glb')
+    const tex = await new T.TextureLoader().loadAsync('./textures/glove-' + name + '.png')
+    // Non-color data. The Tailor UVs span 58 mm, each baked tile covers 29 mm.
+    tex.wrapS = tex.wrapT = T.RepeatWrapping
+    tex.repeat.set(2, 2)
+    tex.anisotropy = 4
+    return tex
+  } catch {
+    // The existing grain still provides relief if the optional tile is missing.
+    return null
+  }
+}
+
+if (typeof document !== 'undefined') {
+  // Optional finishes can arrive after the menu. A rig created earlier keeps
+  // its grain texture until the next assembly, without a mid-frame change.
+  for (const [i, name] of ['leather', 'nitrile'].entries()) {
+    void loadFinish(name).then((map) => {
+      finishes[i + 1] = map
+    })
+  }
+  try {
+    const file = await createModelLoader().loadAsync('./models/gloves.glb')
     file.scene.traverse((o) => {
       if (!(o instanceof T.Mesh)) return
       library.set(o.name, o.geometry.scale(1000, 1000, 1000))
@@ -49,12 +72,16 @@ export function gloveSet(front: boolean, right: boolean, weave: T.Texture) {
   const hide = grainMap()
   return pieces.map((source, index) => {
     const map = index === 0 ? weave : hide
+    // Keep the authored vertex colours and albedo. Each rig owns a disposable
+    // texture handle sharing the same decoded image and mip chain.
+    const finish = finishes[index]?.clone() ?? null
     const m = new T.MeshStandardMaterial({
       vertexColors: true,
       map,
-      bumpMap: map,
-      bumpScale: [0.00056, 0.00036, 0.00017][index],
-      roughness: [0.81, 0.64, 0.48][index],
+      bumpMap: finish ?? map,
+      bumpScale: [0.58, 0.75, 0.28][index],
+      roughnessMap: finish,
+      roughness: finish ? 1 : [0.84, 0.64, 0.48][index],
       side: T.DoubleSide,
     })
     const geo = source!.clone()

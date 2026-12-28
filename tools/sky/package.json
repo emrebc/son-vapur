@@ -1,0 +1,7 @@
+{
+  "name": "son-vapur-sky",
+  "private": true,
+  "type": "module",
+  "scripts": { "bake": "bash bake.sh" },
+  "devDependencies": { "sharp": "0.34.5" }
+}

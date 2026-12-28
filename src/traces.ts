@@ -41,6 +41,21 @@ export function weatherFloor(mat: T.MeshStandardMaterial, map: District) {
     k.translate(wall.x, wall.z)
     k.rotate((wall.dir * Math.PI) / 2)
     const edge = ward ? 0.17 : 0.92
+    if (rain) {
+      // Dark channels sit beside the real curb, even along route turns.
+      // Keep this out of the shared random stream used by the footprints.
+      const flow = createSeededRandom(1027 + Math.round(wall.x * 173 + wall.z * 43))
+      for (let j = 0; j < 5; j++) {
+        wash(
+          (flow() - 0.5) * map.side,
+          1.24 + 0.26 * flow(),
+          0.7 + flow(),
+          0.22 + flow() * 0.33,
+          '#009f00',
+          0.16 * flow() - 0.08
+        )
+      }
+    }
     for (let j = 0; j < 16; j++) {
       const x = (rng() - 0.5) * map.side
       wash(

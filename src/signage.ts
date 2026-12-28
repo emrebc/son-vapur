@@ -1,3 +1,5 @@
+import { backing } from './letterpress'
+
 // Shop lettering and clinic wayfinding use two different atlases. Dimensions
 // are in metres. Keeping trim, bulb rows and artwork in sync prevents floating
 // neon strips when a shop is narrower than its neighbours.
@@ -15,7 +17,16 @@ export const sizes = [
   [4.43, 0.5, 0.37, 2.98],
 ] as const
 
-function words(g: Brush, text: string, x: number, y: number, width: number, font: string, color: string) {
+function words(
+  g: Brush,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  font: string,
+  color: string,
+  relief = 0
+) {
   g.save()
   g.font = font
   g.fillStyle = color
@@ -23,6 +34,17 @@ function words(g: Brush, text: string, x: number, y: number, width: number, font
   g.textBaseline = 'middle'
   g.translate(x, y)
   g.scale(width / g.measureText(text).width, 1)
+  if (relief) {
+    g.save()
+    g.shadowBlur = 0
+    g.fillStyle = '#0e0708c2'
+    g.fillText(text, relief, relief + 2)
+    g.fillStyle = '#896042'
+    g.fillText(text, relief / 2, relief / 2)
+    g.fillStyle = '#fff1cd'
+    g.fillText(text, -0.7, -1.5)
+    g.restore()
+  }
   g.fillText(text, 0, 0)
   g.restore()
 }
@@ -52,15 +74,10 @@ export function tradeArt(g: Brush, id: number, balat: boolean) {
     '#dbc791',
     '#ffda69',
   ][id]
-  const grad = g.createLinearGradient(0, 0, 0, 156)
-  grad.addColorStop(0, base)
-  grad.addColorStop(0.6, base)
-  grad.addColorStop(1, '#120f13')
-  g.fillStyle = grad
-  g.fillRect(0, 0, 1024, 156)
+  backing(g, id, base)
   g.strokeStyle = g.fillStyle = ink
   const text = (value: string, x: number, y: number, w: number, font: string, color = ink) =>
-    words(g, value, x, y, w, font, color)
+    words(g, value, x, y, w, font, color, w > 455 && id !== 1 ? 4 : 0)
   if (id === 0) {
     // Pharmacy cross and a full-width luminous acrylic diffuser.
     g.shadowColor = '#ff9c88'
@@ -87,14 +104,14 @@ export function tradeArt(g: Brush, id: number, balat: boolean) {
           g.bezierCurveTo(x + 25 + i * 82, y - 25, x + 60 + i * 82, y + 26, x + 82 + i * 82, y)
         g.stroke()
       }
-    text('Mavi Büfe', 505, 67, 510, 'bold italic 106px Georgia', '#beffff')
+    text('Mavi Büfe', 505, 67, 510, 'bold italic 106px Georgia, serif', '#e0ffff')
     text('T O S T    •    S A N D V İ Ç    •    Ç A Y', 513, 126, 415, 'bold 22px Arial', '#f3dcb1')
   } else if (id === 2 || id === 8) {
     g.lineWidth = 2
     g.strokeRect(13, 11, 998, 132)
     g.strokeRect(20, 17, 984, 120)
     if (id === 2) {
-      text('Han Kahve', 507, 62, 660, 'italic bold 94px Georgia')
+      text('Han Kahve', 507, 62, 660, 'bold 92px "Palatino Linotype", Palatino, serif')
       text('K U R U K A H V E C İ    •    1 9 3 4', 511, 118, 400, 'bold 20px Georgia')
       for (const x of [116, 905]) {
         g.beginPath()
@@ -127,13 +144,24 @@ export function tradeArt(g: Brush, id: number, balat: boolean) {
     g.fillStyle = '#ca4830'
     g.fillRect(0, 0, 225, 156)
     text('ÖZ', 108, 82, 153, 'bold 99px Arial', '#fff0cd')
-    text('B A K K A L', 613, 85, 676, 'bold 91px Arial')
+    text(balat ? 'M A N A V' : 'B A K K A L', 613, 81, 676, '91px Anton, sans-serif')
     g.fillStyle = '#297442'
     g.fillRect(230, 130, 790, 6)
   } else if (id === 5) {
     if (balat) {
       text('ÇARŞI HANI', 512, 71, 727, 'bold 94px Georgia')
       text('1 9 1 1', 513, 126, 149, '24px Georgia')
+      g.lineWidth = 3
+      for (const x of [84, 940]) {
+        g.save()
+        g.translate(x, 78)
+        for (let i = 0; i < 8; i++) {
+          g.stroke(new Path2D('M0 -4 Q-25 -24 0 -46 Q25 -24 0 -4'))
+          g.rotate(Math.PI / 4)
+        }
+        g.restore()
+      }
+      g.stroke(new Path2D('M34 78V27L51 12H973L990 27V78 M34 96V130L51 145H411 M990 96V130L973 145H613'))
     } else {
       g.shadowBlur = 13
       g.shadowColor = '#ff2126'
@@ -165,9 +193,10 @@ export function tradeArt(g: Brush, id: number, balat: boolean) {
         g.fillRect(0, -80, 30, 300)
         g.restore()
       }
-    text('BERBER', 512, 86, 556, 'bold 103px Georgia')
+    text('BERBER', 512, 67, 578, 'bold 99px Georgia, serif')
+    text('USTA  NİYAZİ    •    1966', 515, 126, 373, 'bold 22px "IBM Plex Mono", monospace', '#6d301d')
   } else if (id === 7) {
-    text('TAŞ FIRIN', 504, 66, 618, 'bold 85px Georgia')
+    text('TAŞ FIRIN', 504, 66, 618, 'bold 89px "Palatino Linotype", Palatino, serif')
     text('EKMEK   •   SİMİT   •   POĞAÇA', 510, 122, 498, 'bold 23px Arial')
     for (const x of [125, 899])
       for (let j = 0; j < 5; j++)
@@ -188,7 +217,57 @@ export function tradeArt(g: Brush, id: number, balat: boolean) {
 // corridor, the smaller department name only needs to be legible up close.
 export function plate(g: Brush, key: string) {
   const [type, id, title] = key.split('|')
-  if (type === 'room') {
+  if (type === 'BALAT  PAZARI') {
+    const panel = g.createLinearGradient(0, 0, 0, 128)
+    panel.addColorStop(0, '#301816')
+    panel.addColorStop(0.31, '#7d341c')
+    panel.addColorStop(1, '#421910')
+    g.fillStyle = panel
+    g.fillRect(0, 0, 512, 128)
+    g.strokeStyle = '#d5a66a'
+    g.lineWidth = 3
+    g.stroke(new Path2D('M38 8 H474 L499 30 V98 L474 120 H38 L13 98 V30 Z'))
+    words(g, 'BALAT  PAZARI', 256, 57, 396, 'bold 68px Georgia, serif', '#ffe6af', 3)
+    words(g, 'M E Y V E    •    S E B Z E', 256, 99, 201, 'bold 17px Arial', '#f1c083')
+    g.fillStyle = '#edb157'
+    for (const x of [34, 478]) {
+      g.beginPath()
+      g.ellipse(x, 61, 7, 13, 0, 0, 2 * Math.PI)
+      g.fill()
+    }
+  } else if (type === 'tezgah') {
+    g.fillStyle = '#1e2d26'
+    g.fillRect(0, 0, 512, 128)
+    g.strokeStyle = '#958969'
+    g.lineWidth = 3
+    g.strokeRect(8, 5, 495, 118)
+    words(g, id, 256, 32, id === 'PORTAKAL' ? 391 : 289, 'bold 41px Georgia, serif', '#ebe5c9')
+    const price = id === 'ARMUT' ? '45' : id === 'PORTAKAL' ? '30' : '35'
+    words(g, price, 205, 86, 151, 'italic bold 68px Georgia, serif', '#fbce76')
+    words(g, '₺ / kg', 366, 95, 106, 'bold 22px Arial', '#dedaba')
+  } else if (type === 'kantar') {
+    g.save()
+    g.scale(4, 1)
+    g.fillStyle = '#f2deb1'
+    g.beginPath()
+    g.arc(64, 64, 63, 0, 2 * Math.PI)
+    g.fill()
+    g.fillStyle = '#322b24'
+    for (let i = 0; i < 40; i++) {
+      g.save()
+      g.translate(64, 64)
+      g.rotate((i * Math.PI) / 20)
+      g.fillRect(-1.25, -57, 2.5, i % 5 ? 6 : 13)
+      g.restore()
+    }
+    words(g, 'kg', 64, 88, 18, 'bold 14px Georgia, serif', '#3a2f25')
+    g.fillStyle = '#a71e15'
+    g.fill(new Path2D('M59 66L39 21L68 61L74 81Z'))
+    g.beginPath()
+    g.arc(64, 64, 6, 0, 2 * Math.PI)
+    g.fill()
+    g.restore()
+  } else if (type === 'room') {
     g.fillStyle = '#b4b9ab'
     g.fillRect(0, 0, 512, 128)
     g.fillStyle = '#213f48'
@@ -215,6 +294,22 @@ export function plate(g: Brush, key: string) {
       g.fillStyle = '#e1e8df'
       g.fillText(line[1], 99, 35 + i * 62, 390)
     }
+  } else if (type === 'cup') {
+    g.save()
+    g.scale(4, 1)
+    g.fillStyle = '#412118'
+    g.beginPath()
+    g.arc(64, 64, 62, 0, 2 * Math.PI)
+    g.fill()
+    g.lineWidth = 5
+    g.strokeStyle = '#f5d094'
+    g.stroke()
+    g.stroke(
+      new Path2D(
+        'M31 51H87Q85 93 61 93Q34 93 31 51Z M87 55C112 49 104 82 83 78M25 100H99 M45 43C55 34 36 33 46 22 M61 43C71 34 52 33 62 22 M77 43C87 34 68 33 78 22'
+      )
+    )
+    g.restore()
   } else if (type === 'blade') {
     g.fillStyle = '#6c2517'
     g.fillRect(0, 0, 512, 128)

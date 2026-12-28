@@ -57,7 +57,7 @@ try {
   for (const index of [1, 0, 2, 3, 4]) {
     await page.evaluate((i) => {
       qa.config.weapon = i === 1 ? 0 : i === 0 ? 2 : i === 2 ? 3 : 4
-      qa.start(i)
+      qa.start([0, 3, 4, 6, 8][i])
       qa.run.time = 6.6
       qa.run.enemies = []
     }, index)

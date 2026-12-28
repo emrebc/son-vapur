@@ -268,6 +268,7 @@ class Shell {
     for (const [m, pieces] of this.batches) {
       const g = mergeGeometries(pieces)
       g.userData.detail = detail
+      if (!detail) g.userData.vehicleSurface = m.userData.glazing ? 'glass' : 'metal'
       k.part(g, m, 0xffffff, 0, 0, 0, 1, 1, 1)
       for (const p of pieces) p.dispose()
     }
@@ -276,9 +277,9 @@ class Shell {
 
 // Share generated maps only among cars whose lifetime is the same district.
 const maps = new WeakMap<Kit, T.CanvasTexture[]>()
-export function taxi(k: Kit, n: number) {
-  const cab = n === 0
-  const paint = [0xffb418, 0x5e2834, 0xd2d2c0, 0x304d57][n] ?? 0xd29e12
+export function taxi(k: Kit, n: number, loaded = false) {
+  const cab = n === 0 && !loaded
+  const paint = loaded ? 0x7b302b : ([0xffb418, 0x5e2834, 0xd2d2c0, 0x304d57][n] ?? 0xd29e12)
   const black = 0x101318,
     chrome = 0xadb4b6,
     white = 0xffffff
@@ -316,6 +317,7 @@ export function taxi(k: Kit, n: number) {
   deck.bumpScale = 0.00054
   deck.roughnessMap = topRough
   const mirror = mat(0.105, 0.86)
+  for (const pane of [frontGlass, sideGlass, rearGlass, lights, mirror]) pane.userData.glazing = true
   mirror.envMapIntensity = 1.58
   const door = cab ? coat.clone() : coat
   if (cab) {
@@ -341,8 +343,9 @@ export function taxi(k: Kit, n: number) {
   frontGlass.bumpScale = 0.0007
   const b = new Shell(),
     detail = new Shell()
-  const damage = cab ? 1 : n === 1 ? 0.35 : 0.8
-  const dent = (x: number, z: number) => damage * exp(-((x + 0.41) ** 2 * 6 + (z - 1.76) ** 2 * 9))
+  const damage = loaded ? 0.37 : cab ? 1 : n === 1 ? 0.35 : 0.8
+  const dent = (x: number, z: number) =>
+    damage * exp(-((x + (loaded ? -0.36 : 0.41)) ** 2 * 6 + (z - 1.76) ** 2 * 9))
   const front = (x: number) => 2.078 - 0.189 * x * x - 0.55 * x ** 12
   const back = (x: number) => -2.03 + 0.14 * x * x + 0.5 * x ** 12
   const along = (x: number, t: number) => mix(back(x), front(x), t)
@@ -523,7 +526,7 @@ export function taxi(k: Kit, n: number) {
   ])
   b.block(rubber, black, 0, 0.488, 2.116, 0.56, 0.131, 0.033, 0, -0.03)
   b.block(rubber, black, 0, 0.625, -2.055, 0.57, 0.13, 0.04)
-  const number = ['34 TFA 27', '34 AZ 916', '34 CT 743', '34 HV 811'][n]
+  const number = loaded ? '34 VU 418' : ['34 TFA 27', '34 AZ 916', '34 CT 743', '34 HV 811'][n]
   k.label(number, '#bcc2b8', '#141b20', 0, 0.488, 2.134, 0.526, 0.112, 0, -0.03)
   k.label(number, '#a3a9ac', '#111619', 0, 0.625, -2.078, 0.526, 0.112, PI)
   for (const s of [-1, 1]) {
@@ -736,6 +739,22 @@ export function taxi(k: Kit, n: number) {
         sign === -1 ? PI : 0
       )
   }
+  if (loaded) {
+    // A family leaving Galata, suitcases tied to a two-bar carrier.
+    for (const side of [-1, 1]) {
+      const z = -0.221 + side * 0.388
+      b.block(trim, chrome, 0, 1.587, z, 1.32, 0.052, 0.057)
+      for (const edge of [-1, 1]) b.block(rubber, black, edge * 0.526, 1.505, z, 0.121, 0.154, 0.127)
+      const x = side * 0.296
+      const h = side > 0 ? 0.329 : 0.262
+      b.block(door, side > 0 ? 0xb47442 : 0x3c5959, x, 1.613 + h / 2, -0.219, 0.575, h, 0.939)
+      for (const a of [-1, 1]) {
+        b.block(rubber, 0x45332a, x, 1.613 + h / 2, -0.219 + a * 0.292, 0.589, h + 0.021, 0.053)
+        b.block(trim, 0xc6a871, x + a * 0.191, 1.609 + h / 2, 0.259, 0.054, 0.077, 0.024)
+      }
+      b.block(rubber, black, x, 1.605 + h / 2, 0.266, 0.148, 0.035, 0.047)
+    }
+  }
   b.bead(rubber, black, 0.007, [
     [0, 1.5, -0.868],
     [0, 1.683, -1.084],
@@ -747,7 +766,7 @@ export function taxi(k: Kit, n: number) {
   for (const s of [-1, 1])
     for (const sign of [-1, 1]) {
       const z = sign * 1.272,
-        y = 0.316 + (s < 0 && cab ? 0.046 : 0)
+        y = 0.316 + (s < 0 && (cab || loaded) ? 0.046 : 0)
       const wheel = (m: T.Material, c: number, g: T.BufferGeometry, x: number) => {
         ;(g instanceof T.TorusGeometry ? detail : b).part(m, c, g, x * s, y, z, 0, PI / 2)
       }

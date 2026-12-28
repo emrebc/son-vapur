@@ -1,0 +1,14 @@
+Mesh2Motion human animation curves
+CC0 1.0 Universal — https://creativecommons.org/publicdomain/zero/1.0/
+
+Source and license
+https://github.com/Mesh2Motion/mesh2motion-app/tree/342da14956893dab0d2a4687588c2ce09f423e01/static/assets/human/animations
+https://github.com/Mesh2Motion/mesh2motion-app/blob/342da14956893dab0d2a4687588c2ce09f423e01/LICENSE-CC0.MD
+
+Clips used
+zombie-walk, zombie-walk-2, zombie-walk-3, zombie-run, hit-chest, hit-head,
+death-b, death-c, death-d.
+
+Selected joint rotations and relative movement curves resampled, normalized
+and retargeted to the Son Vapur procedural rig. No original model included.
+Regenerate with node scripts/bake-infected-motion.mjs

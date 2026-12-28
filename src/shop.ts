@@ -17,6 +17,7 @@ import {
 } from 'lucide'
 import { purchase, skins, weapons, type Save } from './data'
 import type { Display } from './view'
+import { camouflage } from './camouflage'
 import './shop.css'
 
 const icon = (glyph: IconNode) =>
@@ -31,8 +32,13 @@ const finishDetail = [
   'Turkuaz dalga deseni',
   'Kızıl dijital kamuflaj',
   'Altın lale işlemeleri',
+  'Orman kamuflajı',
+  'Çöl kamuflajı',
+  'Dijital kent kamuflajı',
+  'Kış kamuflajı',
 ]
-const swatch = (i: number) => `<i class="coating coating-${i}" aria-hidden="true"></i>`
+const swatch = (i: number) =>
+  `<i class="coating coating-${i}" aria-hidden="true">${i >= 4 ? '<canvas width="256" height="256"></canvas>' : ''}</i>`
 const zoomControl = (action: string, label: string, symbol: IconNode) =>
   `<button data-act="${action}" title="${label}" aria-label="${label}">${icon(symbol)}</button>`
 
@@ -69,7 +75,7 @@ export function shopMarkup(s: Save, id: number, silhouettes: string[]) {
         ${zoomControl('reset-angle', 'Görünümü sıfırla', RotateCcw)}
        </div>
      </div>
-     <div class="arm-skins-title"><strong>KAPLAMALAR</strong><span>Önizlemek için seç</span></div>
+     <div class="arm-skins-title"><strong>KAPLAMALAR</strong><div class="arm-families" role="group" aria-label="Kaplama grubu"><button data-act="classic">KLASİK</button><button data-act="camo">KAMUFLAJ</button></div></div>
      <div class="skins" role="group" aria-label="Kaplama önizlemesi">${skins
        .map(
          (skin, i) => `<button data-act="skin-${i}" aria-pressed="${i === s.skin[id]}">
@@ -220,6 +226,18 @@ export function bindShop(
   // Volume and full-screen changes remount this UI during an inspection.
   let selected = display.pinnedFinish ?? s.skin[id]
   let shown = -1
+  const families = [get('[data-act="classic"]'), get('[data-act="camo"]')]
+  samples.forEach((button, i) =>
+    button.querySelector('canvas')?.getContext('2d')?.drawImage(camouflage(i), 0, 0)
+  )
+  families.forEach((button, group) => {
+    button.onclick = () => {
+      if (dialog.open || Math.floor(selected / 4) === group) return
+      tap()
+      selected = Math.floor(s.skin[id] / 4) === group ? s.skin[id] : group * 4
+      render()
+    }
+  })
   const preview = (skin: number) => {
     if (dialog.open || shown === skin) return
     shown = skin
@@ -251,6 +269,7 @@ export function bindShop(
       )
     })
     samples.forEach((button, index) => {
+      button.hidden = Math.floor(index / 4) !== Math.floor(selected / 4)
       const owned = s.finishes[id].includes(index)
       const active = s.skin[id] === index && !locked
       button.setAttribute('aria-pressed', String(index === selected))
@@ -263,6 +282,9 @@ export function bindShop(
             : number(skins[index].cost) + ' P'
       button.querySelector('b')!.innerHTML = active ? icon(Check) : !owned ? icon(LockKeyhole) : ''
     })
+    families.forEach((button, group) =>
+      button.setAttribute('aria-pressed', String(Math.floor(selected / 4) === group))
+    )
     buy.disabled = equipped || balance < 0
     buy.innerHTML = `${icon(equipped ? Check : !price ? Crosshair : ShoppingCart)} ${label}
      ${price ? `<span>${cash(price)}</span>` : equipped ? '' : icon(ChevronsRight)}`
@@ -380,7 +402,7 @@ export function bindShop(
     e.preventDefault()
     e.stopPropagation()
     const at = samples.indexOf(document.activeElement as HTMLButtonElement)
-    samples[(at + d + samples.length) % samples.length].focus()
+    samples[Math.floor(at / 4) * 4 + ((at + d + 4) % 4)].focus()
   }
   root.addEventListener('click', (e) => {
     if (!(e.target as Element).closest('[data-act="back"]')) e.stopPropagation()

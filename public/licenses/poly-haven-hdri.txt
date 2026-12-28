@@ -1,0 +1,15 @@
+Son Vapur · Local environment lighting
+
+Karaköy · Cobblestone Street Night · Greg Zaal
+lighting/cobblestone_street_night_1k.hdr
+https://polyhaven.com/a/cobblestone_street_night
+
+Son İskele · Festival Island Dusk
+Dario Barresi (photography) and Greg Zaal (processing)
+lighting/festival_island_dusk_1k.hdr
+https://polyhaven.com/a/festival_island_dusk
+
+Both 1024 × 512 Radiance HDR files are unmodified Poly Haven assets.
+CC0 1.0 Universal
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/

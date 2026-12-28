@@ -1,0 +1,16 @@
+ZOMBIE. Animation test for the game by stasbelyk13 (2022)
+https://sketchfab.com/stasbelyk13
+https://sketchfab.com/3d-models/zombie-animation-test-for-the-game-093d4624339c43afb277a2abab9b4735
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Son Vapur adaptation: modified silhouette, added work clothes and weathering,
+rescaled the rig, selected six motion clips, resampled textures and compressed
+the mesh. gaunt-close.glb derives the close-range mesh by curved edge
+subdivision and interpolation of the rig weights in gaunt.glb.
+No endorsement by the original author is implied.
+
+Source file from the Objaverse 1.0 collection (Allen Institute for AI, ODC-By 1.0)
+https://huggingface.co/datasets/allenai/objaverse
+https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-141/093d4624339c43afb277a2abab9b4735.glb
+https://opendatacommons.org/licenses/by/1-0/

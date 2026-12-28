@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#090d0e" />
     <meta
       name="description"
-      content="İstanbul’un karanlık sokaklarında zombi sürülerinden kurtul ve son vapura yetiş. Beş bölümlük FPS oyununu bilgisayar tarayıcında oyna."
+      content="İstanbul’un karanlık sokaklarında zombi sürülerinden kurtul ve son vapura yetiş. On bölümlük FPS oyununu bilgisayarda veya telefonda tarayıcından oyna."
     />
     <meta property="og:title" content="Son Vapur • İstanbul" />
     <meta property="og:image" content="https://zombie.emrebc.com/chapters/0.jpg" />
@@ -20,12 +20,20 @@
     <div id="cover"></div>
     <div id="fx"></div>
     <div id="hud" hidden>
-      <div id="objective"><small></small><b></b></div>
-      <div id="direction">
-        <div id="ticks"></div>
-        <div id="way"><span></span></div>
+      <div id="objective">
+        <canvas
+          hidden
+          id="routeMap"
+          width="360"
+          height="620"
+          aria-label="İkmal, görev ve çıkış haritası"
+        ></canvas>
+        <canvas id="radar" width="384" height="384" aria-label="Keşfedilen sokaklar"></canvas>
         <small></small>
+        <div><b></b><em></em></div>
+        <span id="radio" role="status"></span>
       </div>
+      <canvas id="direction" width="900" height="56" aria-label="Pusula"></canvas>
       <div id="boss" hidden>
         <b></b>
         <div class="track"><i></i></div>
@@ -41,45 +49,48 @@
       </div>
       <svg id="cross" viewBox="-32 -32 64 64" aria-hidden="true">
         <g id="reticle">
-          <circle
-            r="13"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.25"
-            stroke-dasharray="12.4 8.02"
-            transform="rotate(18)"
-          />
-          <path d="M-19 0h10 M19 0h-10 M0 -19v10 M0 19v-10" stroke-width="2" stroke="#effeff" />
+          <path d="M-15 0h8 M15 0h-8 M0 -15v8 M0 15v-8" stroke-width="2" stroke="#fff" />
         </g>
-        <circle id="dot" r="1.9" fill="#77fff1" />
+        <circle id="dot" r="1.75" fill="#fff" />
         <g id="hit" fill="none" stroke="currentColor" stroke-width="2.7">
           <path d="M-14 -14l8 8 M14 -14l-8 8 M-14 14l8 -8 M14 14l-8 -8" />
           <path id="critical" d="M-5 -14l5 -4 5 4" />
+        </g>
+        <g id="no-fire" fill="none">
+          <circle r="14" fill="#230e0bd9" stroke="#fff3dc" stroke-width="4.5" />
+          <circle r="14" stroke="#ff5037" stroke-width="3" />
+          <path d="M-10 -10L10 10" stroke="#ff664b" stroke-width="3.5" />
         </g>
       </svg>
       <svg viewBox="0 0 160 160" id="incoming">
         <path d="M47 16 Q80 -2 113 16 Q80 7 47 16" fill="#ff3525" />
       </svg>
-      <div id="message"></div>
+      <div id="message" role="status"></div>
       <b id="reload"></b>
       <div id="loading"><i></i></div>
       <div id="health">
-        <div class="vital">
-          <span>✚</span><b></b><em> / 100</em
-          ><svg viewBox="0 0 44 20"><path d="M0 11h11l3-6 6 12L25 2l4 9h15" /></svg>
-        </div>
+        <svg viewBox="0 0 20 20"><path fill="currentColor" d="M7 1h6v6h6v6h-6v6H7v-6H1V7h6z" /></svg>
+        <b></b>
         <div class="track"><i></i></div>
-        <div class="tools">
-          <span id="flash"><kbd>F</kbd> FENER</span><span><kbd>B</kbd> CEPHANELİK</span>
-        </div>
+        <svg
+          id="flash"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-label="Fener açık"
+        >
+          <path d="M8 21h8V11l3-4V3H5v4l3 4ZM5 7h14M12 14v2" />
+        </svg>
       </div>
       <div id="ammo">
         <div id="slot"><svg id="outline" viewBox="0 0 124 46"></svg><small></small></div>
-        <div id="count"><b></b><em></em></div>
+        <div id="count"><b></b></div>
         <div id="bullets"></div>
       </div>
       <small id="tip"
-        >WASD &nbsp; Hareket　•　Shift &nbsp; Koş　•　Sağ tık &nbsp; Odaklan　•　R &nbsp; Doldur</small
+        >WASD &nbsp; Hareket　•　Shift &nbsp; Koş　•　Sağ tık &nbsp; Odaklan　•　R &nbsp; Doldur　•　F &nbsp;
+        Fener　•　B &nbsp; Cephanelik　•　M &nbsp; Harita</small
       >
       <small id="lock-tip" hidden>Serbest dönüş için tıkla veya imleci ekranın kenarında tut</small>
     </div>

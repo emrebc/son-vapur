@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { needsBackup } from './equipment'
+import { createModelLoader } from './modelLoader'
 
 const slots = ['paint', 'edge', 'steel', 'dark', 'rubber', 'black', 'tritium', 'dot'] as const
 type Slot = (typeof slots)[number]
@@ -34,7 +35,7 @@ type Batch = { put: (m: T.Material, g: T.BufferGeometry, x: number, y: number, z
 // the scene. Each assembly receives copies that can be batched and disposed
 // by the same code as the rest of its animated parts.
 async function loadRelief() {
-  const source = await new GLTFLoader().loadAsync('./models/armory.glb')
+  const source = await createModelLoader().loadAsync('./models/armory.glb')
   const families = new Map<string, Relief[]>()
   for (const family of source.scene.children) {
     const pieces: Relief[] = []
@@ -51,10 +52,12 @@ async function loadRelief() {
   return families
 }
 
-const parts = await loadRelief().catch(() => {
-  console.warn('Silah detayları yüklenemedi. Temel modeller kullanılacak.')
-  return new Map<string, Relief[]>()
-})
+const parts = !needsBackup
+  ? new Map<string, Relief[]>()
+  : await loadRelief().catch(() => {
+      console.warn('Silah detayları yüklenemedi. Temel modeller kullanılacak.')
+      return new Map<string, Relief[]>()
+    })
 
 export function ornament(
   batch: Batch,

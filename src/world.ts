@@ -1,3 +1,12 @@
+import { IndirectLight } from './indirect'
+import { weathering } from './weathering'
+import { emergencyCart, wardSign } from './interiorDetails'
+import { interiorFloors } from './interiorFloors'
+import { addSky, lightOffset } from './sky'
+import { pierShade } from './pierShade'
+import { grove } from './grove'
+import { wayfinding } from './wayfinding'
+import { crossing, platform, cranes } from './transit'
 import { weatherFloor } from './traces'
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
@@ -8,6 +17,7 @@ import { taxi } from './taxi'
 import { ruins } from './ruins'
 import type { Run } from './game'
 import type { District } from './map'
+import { flagProtection, impactSurfaces } from './impactSurfaces'
 
 const PI = Math.PI
 function passage(k: Kit, map: District) {
@@ -18,6 +28,7 @@ function passage(k: Kit, map: District) {
     k.at(p)
     k.sheet(k.road, inside ? 0xb4c2bd : k.index === 1 ? 0xb69c88 : 0x889298, 0, 0, 0, s, s, -PI / 2)
     if (inside) {
+      if (i === 1) wardSign(k, s)
       k.box(k.stone, 0x5f6e70, 0, 3.543, 0, s, 0.128, s)
       for (let j = -3; j <= 3; j++) {
         k.box(k.flat, 0x252b2a, (j * s) / 7, 3.46, 0, 0.021, 0.033, s)
@@ -31,7 +42,7 @@ function passage(k: Kit, map: District) {
       k.box(k.metal, 0x3b4a48, 0, y, 0, 0.685, 0.087, 1.699, tilt)
       for (const x of [-0.196, 0, 0.196])
         k.box(faulty ? k.flicker : k.light, 0xc0f6ee, x, y - 0.05, 0, 0.111, 0.029, 1.587, tilt)
-      k.lamp(0, y - 0.228, 0, 0x8bcac8, i % 4 === 0 ? 3.5 : 13, 6.8, faulty)
+      k.lamp(0, y - 0.228, 0, 0x8bcac8, i % 4 === 0 ? 5.5 : 18, 7.8, faulty)
       k.sheet(k.bloom, 0x99ffed, 0, y - 0.085, 0, 1.56, 3.305, PI / 2 + tilt)
       const forward = map.at(p.x, p.z - s)
       const turn = map.at(p.x + s, p.z) ? '→' : map.at(p.x - s, p.z) ? '←' : ''
@@ -76,10 +87,17 @@ function passage(k: Kit, map: District) {
       const z = 0.85 - k.rng() * 2,
         xoff = map.at(p.x + s, p.z) && !map.at(p.x, p.z - s)
       if (i % 2 === 1 || i === 2) {
+        // Do not string wires across a junction with no opposite wall.
+        const spanX = xoff ? 0 : s,
+          spanZ = xoff ? s : 0
+        const connected = !map.at(p.x + spanX, p.z + spanZ) && !map.at(p.x - spanX, p.z - spanZ)
+        const lowFront = xoff && p.x === 0 && p.z <= 0 && p.z - s / 2 > -5 * s
         k.at(p, xoff ? PI / 2 : 0)
         for (let j = 0; j < 4; j++) {
           const y = 4.94 + j * 0.274 + k.rng() * 1.375,
             sag = 0.686 + k.rng() * 1.1
+          // Keep the seeded draws even where the anchors are missing.
+          if (!connected || (lowFront && y + sag > 6.44)) continue
           for (let l = -6; l < 6; l++) {
             const u = (l + 0.5) / 6,
               angle = Math.atan((u * sag * 4) / s)
@@ -130,25 +148,37 @@ function passage(k: Kit, map: District) {
       // Loose documents are placed at story locations by ruins(). Keep the
       // old draw in the scenery seed so moving paper never moves a lamp.
       if (j % 4 === 0) k.rng()
-      else if (!inside) k.rubble(x, 0, z, rad, j % 2 === 0 ? 0x907969 : 0x4b4744)
+      else if (!inside)
+        k.rubble(
+          map.chapter === 1 ? -x : x,
+          0,
+          map.chapter === 1 ? -z : z,
+          rad,
+          j % 2 === 0 ? 0x907969 : 0x4b4744
+        )
       else k.box(k.flat, 0x615b55, x, 0.016, z, 0.029, 0.014, 0.113, 0, k.rng() * PI)
     }
     i++
   }
   map.props.forEach((car, n) => {
-    k.at(car, n === 0 && !inside && k.index === 0 ? 0.142 : n === 1 ? 3.123 : -0.047)
+    const leaving = map.chapter === 1 && n === 0
+    k.at(
+      car,
+      leaving ? Math.PI - 0.032 : n === 0 && !inside && k.index === 0 ? 0.142 : n === 1 ? 3.123 : -0.047
+    )
     if (!inside && (n > 0 || k.index === 0)) {
       // Wheels on the elevated side need a second contact layer over the curb.
-      const curb = (n === 1 ? -car.x : car.x) > 0 ? 1 : -1
+      const curb = (leaving || n === 1 ? -car.x : car.x) > 0 ? 1 : -1
       for (const z of [-1.272, 1.272]) k.contact(curb * 0.758, 0.099, z, 0.679, 0.791)
     }
-    if (inside) gurney(k)
+    if (inside && n === 1) emergencyCart(k)
+    else if (inside) gurney(k)
     else if (n === 0 && k.index === 1) market(k)
-    else taxi(k, k.index === 1 ? n + 1 : n)
+    else taxi(k, k.index === 1 ? n + 1 : n, leaving)
   })
 }
-function tower(k: Kit) {
-  k.at({ x: 0.539, z: -31.71 })
+function tower(k: Kit, galata: boolean) {
+  k.at({ x: galata ? 6.9 : 0.539, z: galata ? -46 : -31.71 })
   const shaft = new T.CylinderGeometry(0.5, 0.5, 1, 48)
   // Warm floodlights on the lower masonry, shadow bands below the gallery.
   // Bake this fixed architecture illumination in UVs instead of consuming
@@ -229,59 +259,6 @@ function tower(k: Kit) {
   }
   k.lamp(0, 12.754, 3.66, 0xffb447, 36, 7.56)
 }
-function atmosphere(k: Kit) {
-  const night = k.index === 0
-  const sky = new T.Mesh(
-    new T.SphereGeometry(117, 32, 28),
-    new T.ShaderMaterial({
-      uniforms: { night: { value: night ? 1 : 0 }, harbour: { value: k.index === 4 ? 1 : 0 } },
-      vertexShader: `
-      varying vec3 ray;
-      void main(){
-        ray=position;
-        gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-      fragmentShader: `
-      varying vec3 ray;
-      uniform float night; uniform float harbour;
-      float hash(vec2 uv){
-        vec3 p=fract(vec3(uv.xyx)*.1031);
-        p+=dot(p,p.yzx+33.33);
-        return fract((p.x+p.y)*p.z);
-      }
-      float noise(vec2 v){
-        vec2 i=floor(v),a=fract(v);
-        a=a*a*(3.-2.*a);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),a.x),mix(hash(i+vec2(0,1)),hash(i+1.),a.x),a.y);
-      }
-      void main(){
-        vec3 d=normalize(ray);
-        float a=smoothstep(0.,.92,d.y);
-        vec3 bottom=mix(vec3(1.3,.56,.23),vec3(.057,.15,.21),night);
-        vec3 top=mix(vec3(.078,.14,.29),vec3(.003,.014,.029),night);
-        bottom=mix(bottom,vec3(1.024,.683,.412),harbour);
-        top=mix(top,vec3(.026,.123,.274),harbour);
-        vec3 sky=mix(bottom,top,mix(a,smoothstep(.04,.47,d.y),harbour));
-        vec2 st=d.xz*6./(max(d.y,.001)+.1);
-        float cloud=noise(st)*.48+noise(st*1.91)*.28+noise(st*4.03)*.14+noise(st*8.1)*.07+noise(st*16.27)*.03;
-        float rad=length(d-normalize(vec3(-.052,.544-.365*harbour,-1.)));
-        vec3 moon=mix(vec3(2.2,1.06,.46),vec3(.52,.92,1.),night);
-        sky*=.27+1.3*cloud;
-        sky+=moon*(.4*exp(-6.*rad)*cloud+(1.-smoothstep(.022,.024,rad))*1.6);
-        gl_FragColor=vec4(sky,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-      side: T.BackSide,
-      depthWrite: false,
-    })
-  )
-  sky.renderOrder = -3
-  k.scene.add(sky)
-  if (night) tower(k)
-  return sky
-}
-
 function weather(k: Kit) {
   const inside = k.index === 2,
     rain = k.index === 0
@@ -306,9 +283,10 @@ function weather(k: Kit) {
       speed: { value: rain ? 10.2 : 0.112 },
       ceiling: { value: inside ? 3.51 : 13 },
       rain: { value: rain ? 1 : 0 },
+      flashlight: { value: 0 },
     },
     vertexShader: `
-      uniform float clock, speed, ceiling, rain;
+      uniform float clock, speed, ceiling, rain, flashlight;
       varying float alpha;
       void main(){
         vec3 p=position;
@@ -318,6 +296,10 @@ function weather(k: Kit) {
         vec4 v=modelViewMatrix*vec4(p,1.);
         float l=length(v.xyz);
         alpha=mix(.54,.18,rain)*smoothstep(.34,2.,l)*(1.-smoothstep(7.,13.,l))*smoothstep(0.,.66,p.y)*(1.-smoothstep(ceiling-.5,ceiling,p.y));
+        // Airborne dust should not read as stars above the daylight skyline.
+        ${!rain && !inside ? 'alpha*=.52*(1.-smoothstep(.04,.38,(p.y-cameraPosition.y)/max(l,.01)));' : ''}
+        float cone=smoothstep(.902,.984,-v.z/max(.001,l));
+        alpha*=1.+flashlight*cone*(1.-smoothstep(2.,8.,l))*3.6;
         gl_Position=projectionMatrix*v;
         gl_PointSize=clamp(11./max(l,.5),1.,4.);
       }`,
@@ -337,35 +319,45 @@ function weather(k: Kit) {
   return mat
 }
 export class World {
+  readonly indirect?: IndirectLight
+  private releaseTrees?: () => void
+  private clearSurfaces: () => void
   private kit: Kit
   private sun: T.DirectionalLight
   private mirror?: Reflector
   private clock = new T.Uniform(0)
+  private skyTime = new T.Uniform(0)
   private rings = new T.Uniform(Array.from({ length: 5 }, () => new T.Vector3(0, 0, -20)))
   private lastFoot = 0
   private rippleIndex = 0
-  private sky?: T.Mesh
+  private readonly lightDirection: T.Vector3
   private weather: T.ShaderMaterial
   private lights: { point: T.PointLight; glow: T.Sprite }[] = []
   private candidates: { lamp: Lamp; score: number }[] = []
   constructor(scene: T.Scene, run: Run, manager?: T.LoadingManager) {
-    const index = run.index,
+    const index = run.theme,
       vault = index === 3,
       port = index === 4,
       inside = index === 2 || vault,
       day = index === 1
+    this.lightDirection = lightOffset(index)
     const k = (this.kit = new Kit(scene, index, run.profile.quality, manager))
     scene.background = new T.Color(inside ? 0x071817 : day ? 0xf1bd8f : 0x183849)
     scene.fog = new T.FogExp2(
       vault ? 0x102723 : port ? 0x9babaf : inside ? 0x0a1e20 : day ? 0xffb689 : 0x204455,
       vault ? 0.05 : port ? 0.0162 : inside ? 0.066 : day ? 0.024 : 0.026
     )
-    scene.environmentIntensity = inside ? 0.084 : port ? 0.296 : day ? 0.316 : 0.113
+    const key = run.spec.key
+    if (key === 'galata') scene.fog = new T.FogExp2(0x335168, 0.044)
+    if (key === 'kopru') scene.fog = new T.FogExp2(0x9baeb2, 0.026)
+    if (key === 'tersane') scene.fog = new T.FogExp2(0x59657a, 0.027)
+    scene.environmentIntensity =
+      key === 'hastane' ? 0.138 : inside ? 0.084 : port ? 0.296 : day ? 0.316 : 0.113
     scene.add(
       new T.HemisphereLight(
         inside ? 0x7badae : day ? 0xffede0 : 0x8dbce2,
         inside ? 0x091113 : day ? 0xc79e8d : 0x25384a,
-        inside ? 0.322 : port ? 1.18 : day ? 0.752 : 0.457
+        key === 'hastane' ? 0.54 : inside ? 0.322 : port ? 1.18 : day ? 0.752 : 0.457
       )
     )
     const sun = (this.sun = new T.DirectionalLight(
@@ -409,7 +401,10 @@ export class World {
     sun.shadow.radius = 1.4
     scene.add(sun, sun.target)
     let reflective: T.MeshStandardMaterial
-    if (vault) reflective = cistern(k, run.map, this.clock, this.rings)
+    if (key === 'metro') reflective = platform(k, run.map)
+    else if (key === 'kopru' || key === 'vapur')
+      reflective = crossing(k, run.map, this.clock, key === 'vapur')
+    else if (vault) reflective = cistern(k, run.map, this.clock, this.rings)
     else if (port) reflective = harbour(k, run.map, this.clock)
     else {
       reflective = k.road
@@ -417,6 +412,8 @@ export class World {
       buildings(k, run.map)
       passage(k, run.map)
     }
+    if (inside) interiorFloors(k, run.map, key)
+    if (key === 'tersane') cranes(k, run.map)
     if (index < 3)
       for (const wall of run.map.walls) {
         k.at(wall, (-wall.dir * PI) / 2)
@@ -425,10 +422,23 @@ export class World {
           k.contact(0, 0.001, 1.096, run.map.side * 1.53, 0.205)
         } else k.contact(0, 0.001, 0.129, run.map.side * 1.4, 0.488)
       }
-    if (!inside) this.sky = atmosphere(k)
+    if (!inside) addSky(k, key, this.skyTime, port ? reflective : undefined)
+    if (index === 0) tower(k, key === 'galata')
     this.weather = weather(k)
-    ruins(k, run.map)
+    if (!['metro', 'kopru', 'vapur'].includes(key)) ruins(k, run.map)
+    wayfinding(k, run)
+    if (run.map.trees.length) this.releaseTrees = grove(k, run, this.clock)
+    weathering(k, run.map)
     k.bake()
+    if ((key === 'iskele' || key === 'tersane') && run.profile.quality === 0) pierShade(scene, k.wood)
+    const probe = impactSurfaces(scene)
+    const flags = flagProtection(scene, run.map)
+    run.map.surfaceProbe = probe
+    run.map.flagProbe = flags
+    this.clearSurfaces = () => {
+      if (run.map.surfaceProbe === probe) run.map.surfaceProbe = undefined
+      if (run.map.flagProbe === flags) run.map.flagProbe = undefined
+    }
     if (!day && run.profile.quality > 0) this.mirror = reflections(scene, reflective, run)
     for (let i = 0; i < 5; i++) {
       const point = new T.PointLight(0xffffff, 0, 8, 1.85)
@@ -444,6 +454,7 @@ export class World {
       scene.add(point, glow)
       this.lights.push({ point, glow })
     }
+    if (run.profile.quality > 0) this.indirect = new IndirectLight(scene, run, manager)
     this.candidates = k.lamps.map((lamp) => ({ lamp, score: 0 }))
     this.update(run, 0)
   }
@@ -452,19 +463,16 @@ export class World {
       t = run.time,
       reduced = run.profile.reduced
     this.kit.detailLevel(x, z, run.profile.quality)
-    this.sky?.position.set(x, 0, z)
     // World-space snap keeps fine hardware shadows stable while strafing.
     const step = 44 / this.sun.shadow.mapSize.x
     const sx = Math.round(x / step) * step,
       sz = Math.round(z / step) * step
     this.sun.target.position.set(sx, 0, sz)
-    this.sun.position.set(
-      sx + (run.index === 4 ? -7 : 1.8),
-      run.index === 1 ? 16 : run.index === 4 ? 9 : 29,
-      sz - 22
-    )
+    this.sun.position.copy(this.sun.target.position).add(this.lightDirection)
+    if (!reduced) this.skyTime.value = t
+    this.weather.uniforms.flashlight.value = run.flash && !reduced && run.profile.quality > 0 ? 1 : 0
     this.clock.value = this.weather.uniforms.clock.value = t
-    if (run.index === 3) {
+    if (run.theme === 3) {
       if (run.step > this.lastFoot + 0.05) {
         const side = this.rippleIndex % 2 ? 0.142 : -0.142
         this.rings.value[this.rippleIndex++ % 5].set(
@@ -483,7 +491,11 @@ export class World {
       const p = c.lamp.p
       const behind = Math.max(0, (p.x - x) * Math.sin(run.yaw) + (p.z - z) * Math.cos(run.yaw))
       const d = (p.x - x) ** 2 + (p.z - z) ** 2 + (p.y - 1.6) ** 2 + behind * behind * 1.5
-      c.score = d / (1 + c.lamp.power * 0.016)
+      // In corridors the lamps clustered around the player used to use
+      // all five slots. Keep light on the next threat as the camera turns.
+      const ahead = Math.max(0, -(p.x - x) * Math.sin(run.yaw) - (p.z - z) * Math.cos(run.yaw))
+      const bias = run.theme === 2 || run.theme === 3 ? 1 + T.MathUtils.smoothstep(ahead, 1, 9) * 3.4 : 1
+      c.score = d / ((1 + c.lamp.power * 0.016) * bias)
     }
     this.candidates.sort((a, b) => a.score - b.score)
     for (let i = 0; i < this.lights.length; i++) {
@@ -502,6 +514,9 @@ export class World {
     }
   }
   dispose() {
+    this.indirect?.dispose()
+    this.clearSurfaces()
+    this.releaseTrees?.()
     this.sun.shadow.dispose()
     this.mirror?.dispose()
   }
@@ -511,10 +526,10 @@ export class World {
 // texture into the actual rippling PBR surface. Exclude the receiver from the
 // nested render to prevent sampling the active framebuffer.
 function reflections(scene: T.Scene, mat: T.MeshStandardMaterial, run: Run) {
-  const index = run.index,
+  const index = run.theme,
     high = run.profile.quality === 2
   const receiver = scene.children.filter(
-    (o) => o instanceof T.Mesh && (o.material === mat || o.geometry.userData.detail)
+    (o) => o instanceof T.Mesh && (o.material === mat || o.geometry.userData.detail || o.userData.interior)
   )
   const visible = new Set<T.Object3D>()
   const mirror = new Reflector(new T.PlaneGeometry(0.001, 0.001), {
@@ -552,7 +567,7 @@ function reflections(scene: T.Scene, mat: T.MeshStandardMaterial, run: Run) {
     const moisture = high && (index === 0 || index === 2) && /float\s+wet\s*=/.test(shader.fragmentShader)
     shader.uniforms.mirrorColor = params.uniforms.tDiffuse
     shader.uniforms.mirrorProjection = params.uniforms.textureMatrix
-    shader.uniforms.reflectivityGain = { value: index === 0 ? 0.53 : index === 2 ? 0.25 : 0.78 }
+    shader.uniforms.reflectivityGain = { value: index === 0 ? 0.4 : index === 2 ? 0.25 : 0.78 }
     shader.vertexShader =
       'uniform mat4 mirrorProjection; varying vec4 groundUV;\n' +
       shader.vertexShader.replace(
@@ -578,7 +593,7 @@ function reflections(scene: T.Scene, mat: T.MeshStandardMaterial, run: Run) {
             ? `
           // Spread the reflection lobe on rough, damp crowns. Keep the
           // stained grout dark, accepting sharp reflections only in pools.
-          vec2 blur=vec2(.005,.016)*${index === 2 ? '.65' : '1.'}*roughnessFactor*(1.-.84*wet);
+          vec2 blur=vec2(.008,.024)*${index === 2 ? '.65' : '1.'}*roughnessFactor*(1.-.84*wet);
           vec2 u=vec2(blur.x,blur.y*.41);
           vec2 v=vec2(-blur.x*.41,blur.y);
           reflected=.28*reflected+.18*(
@@ -586,7 +601,26 @@ function reflections(scene: T.Scene, mat: T.MeshStandardMaterial, run: Run) {
             texture2D(mirrorColor,clamp(uvMirror-u,.002,.998)).rgb+
             texture2D(mirrorColor,clamp(uvMirror+v,.002,.998)).rgb+
             texture2D(mirrorColor,clamp(uvMirror-v,.002,.998)).rgb);
+          ${
+            index === 0
+              ? `
+            // Let coherent patches reflect the shopfronts. Keep oblique
+            // reflections on dry stone broad and attenuated.
+            weight+=.145*wet*smoothstep(.14,.76,fresnel);
+          `
+              : ''
+          }
           weight*=${index === 2 ? '(.42+.58*wet)*(1.-.43*roughnessFactor)' : '(.18+.82*wet)*(1.-.6*roughnessFactor)'};
+        `
+            : ''
+        }
+        ${
+          index === 0
+            ? `
+          // Fade the edge of the projected mirror, including on phone GPUs.
+          vec2 edgeFade=min(uvMirror,1.-uvMirror);
+          weight*=smoothstep(.0,.046,min(edgeFade.x,edgeFade.y));
+          ${moisture ? 'weight*=1.-.62*crown;' : 'weight*=.78;'}
         `
             : ''
         }

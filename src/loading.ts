@@ -4,13 +4,6 @@ import type { AudioBus } from './audio'
 import type { Display, LevelView } from './view'
 import './loading.css'
 
-const dispatch = [
-  'Karantina hattı düştü. İskeleye inen tek yol bu sokaktan geçiyor.',
-  'Telsiz, pazarın ardındaki hastanede. Dükkânların arasından bir uğultu yükseliyor.',
-  'Tahliye çağrısı ikinci kattan geliyor. Koridorun sonunda hâlâ bir ışık yanıyor.',
-  'Sahil yolu kapalı. Suyun altındaki basamakları izleyip rıhtıma çık.',
-  'Vapur son kez düdük çalıyor. Kaptanı geç ve iskele kapısına ulaş.',
-]
 const number = (n: number) => ('0' + n).slice(-2)
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
@@ -35,13 +28,15 @@ export class ChapterLoad {
   private sceneReady: Promise<void>
   private assetsReady: Promise<void>
   private resolveAssets!: () => void
+  private lastProgress = 0
   private errors = new Set<string>()
   private motion: boolean
 
   constructor(
     private host: HTMLElement,
     readonly index: number,
-    reduced: boolean
+    reduced: boolean,
+    readonly checkpoint?: number
   ) {
     this.motion = !reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches
     const ch = chapters[index]
@@ -50,7 +45,7 @@ export class ChapterLoad {
       .map((c, i) => `<i class="${i === index ? 'here' : i < index ? 'past' : ''}" title="${c.name}"></i>`)
       .join('')
     host.className = this.motion ? 'cinematic' : ''
-    host.innerHTML = `<img class="passage-photo" src="./chapters/${index}.jpg" alt="">
+    host.innerHTML = `<img class="passage-photo" src="./chapters/${['galata', 'kopru', 'metro', 'tersane', 'vapur'].includes(ch.key) ? ch.key : ch.theme}.jpg" alt="">
     <div class="passage-shade"></div>
     <div class="passage-head">
       <div class="passage-logo"><img src="./vapur.svg" alt=""> SON VAPUR</div>
@@ -59,7 +54,7 @@ export class ChapterLoad {
     <div class="passage-copy">
       <div class="passage-date"><b>BÖLÜM ${number(index + 1)}</b><i></i>${day} <span>/</span> ${time}</div>
       <h2>${ch.name.toLocaleUpperCase('tr-TR')}</h2>
-      <p>${dispatch[index]}</p>
+      <p>${ch.intro}</p>
     </div>
     <div class="passage-base">
       <div class="passage-meta">
@@ -84,6 +79,7 @@ export class ChapterLoad {
     this.manager.onError = (url) => this.errors.add(url)
     this.manager.onProgress = (_url, done, total) => {
       if (this.signal.aborted) return
+      this.lastProgress = performance.now()
       this.assetPart = Math.max(this.assetPart, Math.min(0.98, done / total))
       this.advance()
     }
@@ -125,14 +121,29 @@ export class ChapterLoad {
     await nextFrame()
     this.signal.throwIfAborted()
   }
+  private async waitWithin(work: Promise<void>, ms: number) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms)
+    })
+    try {
+      const ready = await Promise.race([work.then(() => true), limit])
+      this.signal.throwIfAborted()
+      return ready
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   async begin() {
-    await this.sceneReady
+    // A slow decorative photo should not hold up scene construction.
+    await this.waitWithin(this.sceneReady, 450)
     this.stage('Rota hazırlanıyor', 3)
     await this.yield()
   }
   audio(audio: AudioBus) {
     return audio.preload((done, total) => {
-      this.audioPart = done / total
+      // A late progress event cannot reopen a completed optional stage.
+      this.audioPart = Math.max(this.audioPart, done / total)
       this.advance()
     })
   }
@@ -148,10 +159,18 @@ export class ChapterLoad {
   async finish(display: Display, view: LevelView, sound: Promise<void>) {
     this.stage('Kaplamalar yükleniyor', 42)
     this.manager.itemEnd('district')
-    await this.assetsReady
+    // Time out an idle queue, not a long chapter that still receives files.
+    this.lastProgress = performance.now()
+    for (;;) {
+      const remaining = 30000 - (performance.now() - this.lastProgress)
+      if (remaining <= 0) throw new Error('Bölüm dosyaları zamanında yüklenemedi')
+      if (await this.waitWithin(this.assetsReady, remaining)) break
+    }
     if (this.errors.size) throw new Error('Eksik bölüm içeriği ' + [...this.errors].join(', '))
     if (this.audioPart < 1) this.stage('Sesler yükleniyor', 42)
-    await sound
+    // Late samples can still join the audio bus during play.
+    await this.waitWithin(sound, 450)
+    this.audioPart = 1
     this.stage('Işıklar hazırlanıyor', 46)
     await this.yield()
     // Compile the visible passes and draw the real initial camera while the
@@ -160,7 +179,7 @@ export class ChapterLoad {
     await r.compileAsync(view.scene, view.camera)
     this.stage('İlk kare hazırlanıyor', 53)
     await this.yield()
-    view.update(0)
+    view.drawLoadingFrame()
     const gl = r.getContext() as WebGL2RenderingContext
     const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     if (fence) {

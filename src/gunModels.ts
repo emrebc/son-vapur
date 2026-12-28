@@ -1,7 +1,9 @@
+import { camouflage } from './camouflage'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createSeededRandom } from './random'
+import { equipment } from './equipment'
 import { ornament } from './armory'
 import { skins, weapons } from './data'
 
@@ -11,7 +13,7 @@ type Mat = T.Material
 const pi = Math.PI
 // Keep the small CPU-side artwork across shop previews and retries, while
 // each model owns and disposes its own GPU textures. Bounded by 6 stamps,
-// 4 finishes, two receiver weathering maps, leather, wood and roughness.
+// 8 finishes, two receiver weathering maps, leather, wood and roughness.
 const artwork = new Map<string, HTMLCanvasElement>()
 type Pattern = 'steel' | 'wood' | 'leather' | 'stamp' | 'roughness' | 'receiver'
 function texture(kind: Pattern, id = 0, finish = 0) {
@@ -145,7 +147,8 @@ function drawTile(kind: Pattern, id = 0, finish = 0) {
       a.data[i * 4 + 3] = 255
     }
     g.putImageData(a, 0, 0)
-    if (finish === 1) {
+    if (finish >= 4) g.drawImage(camouflage(finish), 0, 0, 512, 512)
+    else if (finish === 1) {
       // Engraved Bosphorus waves in blued metal.
       for (let i = -1; i < 41; i++) {
         g.beginPath()
@@ -479,6 +482,8 @@ function rearHandle(handle: Assembly, m: Hardware) {
 }
 
 export function assemble(id: number, skin: number, held: boolean) {
+  const model = equipment(id, skin)
+  if (model) return model
   const body = new Assembly(),
     bolt = new Assembly(),
     mag = new Assembly(),

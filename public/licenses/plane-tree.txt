@@ -1,0 +1,10 @@
+Plane tree bark (bark_platanus) by Dimitrios Savva, Poly Haven
+https://polyhaven.com/a/bark_platanus
+https://polyhaven.com/license
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The 1K diffuse, OpenGL normal and ARM JPG maps are included under trees/.
+The plane tree geometry was generated offline from a modified Ash Small
+preset using EZ Tree 1.1.0 by Daniel Greenheck (see ez-tree.txt).
+The leaf cards use a locally drawn twig texture.

@@ -1,0 +1,42 @@
+Son Vapur · impacts.mp3
+
+Twenty-four original sound effect mixes made from 41 CC0 recording excerpts.
+The six groups each contain four variations (metal, stone, wood, body, head, glass).
+Editing includes trimming, layering, pitch shifts, equalization and level matching.
+
+Source recordings · CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Excerpt index and bank credits
+https://github.com/Superwheat/sfx-mcp/tree/0d4526bf480eae24e73e1e28f56e231b78d6178f/samples/cc0
+
+Nox_Sound · https://freesound.org/people/Nox_Sound/sounds/569555/
+  metal_sheet_hit_01, metal_sheet_hit_02, metal_sheet_hit_03, metal_sheet_hit_05
+ldezem · https://freesound.org/people/ldezem/sounds/386108/
+  steel_plate_16mm_hit_01
+ldezem · https://freesound.org/people/ldezem/sounds/386112/
+  steel_plate_3mm_hit_01
+Nox_Sound · https://freesound.org/people/Nox_Sound/sounds/554148/
+  stone_impact_debris_01, stone_impact_debris_02, stone_impact_debris_03
+Department64 · https://freesound.org/people/Department64/sounds/544392/
+  concrete_block_hammer_a_01
+Department64 · https://freesound.org/people/Department64/sounds/544396/
+  concrete_block_hammer_b_01
+Sheyvan · https://freesound.org/people/Sheyvan/sounds/569500/
+  stone_impact_rubble_01
+LampEight · https://freesound.org/people/LampEight/sounds/400653/
+  wood_panel_crack_01, wood_panel_crack_02, wood_panel_crack_03, wood_panel_crack_04
+Sheyvan · https://freesound.org/people/Sheyvan/sounds/521670/
+  axe_chop_wood_01, axe_chop_wood_02, axe_chop_wood_03, axe_chop_wood_05
+DSPena · https://freesound.org/people/DSPena/sounds/241950/
+  fist_on_flesh_01, fist_on_flesh_02, fist_on_flesh_04, fist_on_flesh_06
+bananplyte · https://freesound.org/people/bananplyte/sounds/452155/
+  gore_hit_01, gore_hit_02, gore_hit_03, gore_hit_04
+DaleT92 · https://freesound.org/people/DaleT92/sounds/207804/
+  arrow_into_melon_01, arrow_into_melon_02, arrow_into_melon_03, arrow_into_melon_05
+JustInvoke · https://freesound.org/people/JustInvoke/sounds/138478/
+  bullet_wet_hit_01
+Sheyvan · https://freesound.org/people/Sheyvan/sounds/540752/
+  skin_smack_01, skin_smack_02, skin_smack_03, skin_smack_04
+TRP · https://freesound.org/people/TRP/sounds/575283/
+  window_pane_smash_03, window_pane_smash_05, window_pane_smash_08, window_pane_smash_09

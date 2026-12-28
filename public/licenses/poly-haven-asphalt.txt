@@ -1,0 +1,22 @@
+Son Vapur · Unkapanı Köprüsü
+
+Asphalt 02 by Rob Tuytel, Poly Haven
+https://polyhaven.com/a/asphalt_02
+https://polyhaven.com/license
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The original JPEG files in textures/ are unchanged. Their capture spans
+3 metres. Base colour uses sRGB. Normal maps follow the OpenGL convention.
+The packed ARM map contains ambient occlusion, roughness and metalness.
+The bridge uses its first two channels. The lane paint, repairs and tyre
+paths are generated locally and are not part of the Poly Haven scan.
+
+Source manifest and original MD5 checksums
+https://api.polyhaven.com/files/asphalt_02
+
+fa19772d4817754c3efab708c651f5a8  asphalt_02_diff_1k.jpg
+336af399fd98a39ab986d8b3bf73b4ff  asphalt_02_diff_2k.jpg
+338da8de636ea36133170578cac82e8e  asphalt_02_nor_gl_1k.jpg
+77ebd1cc0b020ccaa1c6b58f103d1f75  asphalt_02_nor_gl_2k.jpg
+33820445f43af5e5ee484674b6939271  asphalt_02_arm_1k.jpg

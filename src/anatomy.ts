@@ -266,9 +266,9 @@ export class Part {
   }
 }
 
-export function wornFabric(manager?: T.LoadingManager) {
+export function wornFabric(manager?: T.LoadingManager, high = false) {
   const rng = createSeededRandom(9876)
-  const size = 512,
+  const size = high ? 1024 : 512,
     canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
   const ctx = canvas.getContext('2d')!
@@ -278,17 +278,21 @@ export function wornFabric(manager?: T.LoadingManager) {
     data.data.set([noise, noise, noise, 255], i * 4)
   }
   ctx.putImageData(data, 0, 0)
+  // Increase thread density without shrinking the stains or changing
+  // their layout between graphics settings.
+  const marks = createSeededRandom(897)
+  ctx.scale(size / 512, size / 512)
   for (let i = 0; i < 260; i++) {
-    const x = rng() * size,
-      y = rng() * size,
-      radius = 1 + rng() ** 3 * 23
+    const x = marks() * 512,
+      y = marks() * 512,
+      radius = 1 + marks() ** 3 * 23
     ctx.fillStyle = i % 2 ? 'rgba(32,17,16,.23)' : 'rgba(83,15,20,.51)'
     for (let j = 0; j < 30; j++) {
-      const r = radius * rng() * 0.3
+      const r = radius * marks() * 0.3
       ctx.beginPath()
       ctx.ellipse(
-        x + (rng() - 0.5) * radius * 2,
-        y + (rng() - 0.5) * radius * 2,
+        x + (marks() - 0.5) * radius * 2,
+        y + (marks() - 0.5) * radius * 2,
         r * 0.6,
         r * 1.34,
         0.32,

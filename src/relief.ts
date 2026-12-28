@@ -301,36 +301,201 @@ function runOff(k: Kit) {
   return mat
 }
 
-export function shutter(k: Kit, s: number, id: number) {
-  // Roll-formed face with lips and convex slats. A fitted PBR backing keeps
-  // the surface continuous where buckled slats leave a narrow opening.
-  const w = s - 0.819
-  const offset = id % 2 === 0 ? 0.31 : -0.37
-  k.sheet(runOff(k), 0xdab679, 0, 1.355, 0.299, w - 0.047, 2.337)
-  for (let i = 0; i < 23; i++) {
-    const color = i % 5 ? 0x474e52 : 0x373d42,
-      y = 0.208 + i * 0.106
-    if (id % 3 !== 0 && i >= 2 && i < 6) {
-      const buckle = Math.sin(((i - 1) * PI) / 5) * 0.125,
-        bend = offset * w * 0.71
-      for (const side of [-1, 1]) {
-        const span = w * 0.5 - side * bend
-        k.part(
-          rib,
-          k.alloy,
-          color,
-          bend + side * span * 0.5,
-          y + 0.016,
-          0.265 + buckle * 0.5,
-          Math.hypot(span, buckle),
-          0.048,
-          0.032,
-          0,
-          side * Math.atan2(buckle, span),
-          (-side * 0.022) / span
-        )
+// A security grille belongs to the shop behind it, not to the random
+// poster generator. Keep the older glass and solid impact backings.
+function books(k: Kit, w: number, id: number) {
+  const r = createSeededRandom(id + 184)
+  const trim = id === 3 ? 0x774133 : id === 1 ? 0x9b8657 : 0x2c3831
+  k.box(k.wood, 0x492d1b, 0, 1.35, 0.26, w, 2.36, 0.053)
+  for (const side of [-1, 1]) {
+    const cx = side * w * 0.249
+    k.box(k.glass, 0x1b2725, cx, 1.416, 0.293, w * 0.473, 1.94, 0.014)
+    for (let j = 0; j < 4; j++) {
+      const y = 0.529 + j * 0.439
+      k.part(tile, k.wood, 0x955832, cx, y, 0.307, w * 0.458, 0.046, 0.061)
+      for (let b = 0; b < 14; b++) {
+        if (r() < 0.18) continue
+        const x = cx + (b - 6.5) * w * 0.0317,
+          h = 0.173 + 0.199 * r()
+        const ink = [0xb68946, 0x8d4931, 0x4f6c56, 0x8b3522, 0xb5a582, 0x5f8498][Math.floor(r() * 6)]
+        k.part(tile, k.flat, ink, x, y + 0.021 + h / 2, 0.309, w * 0.029, h, 0.038)
+        if (r() > 0.5) k.part(tile, k.flat, 0xeacb8a, x, y + h - 0.024, 0.332, w * 0.026, 0.019, 0.011)
       }
-    } else k.part(rib, k.metal, color, 0, y, 0.265, w, 0.046, 0.032)
+    }
+    k.box(k.aged, trim, cx, 0.313, 0.328, w * 0.49, 0.291, 0.066)
+  }
+  // The deep windows in Galata have paneled oak shutters folded
+  // against one side. Balat's narrow shop uses a fixed iron screen.
+  if (id === 3 || id === 1) {
+    const bay = w / (id === 3 ? 6 : 8)
+    for (let i = 0; i < Math.round(w / bay); i++) {
+      const x = (i + 0.5) * bay - w / 2
+      if ((id === 3 && (i <= 1 || i === 5)) || (id === 1 && i >= 5)) {
+        k.box(k.wood, trim, x, 1.4, 0.385, bay - 0.018, 2.28, 0.08)
+        for (const y of [0.857, 1.956]) {
+          k.box(k.wood, id === 3 ? 0x53271a : 0x736036, x, y, 0.438, bay - 0.156, 0.93, 0.048)
+          for (let b = -4; b <= 4; b++)
+            k.part(tile, k.wood, trim, x, y + b * 0.094, 0.467, bay - 0.185, 0.076, 0.048, -0.29)
+        }
+        for (const y of [0.42, 2.33]) k.box(k.metal, metal, x, y, 0.451, bay, 0.066, 0.034)
+      } else {
+        for (let j = -1; j <= 1; j++) k.box(k.metal, trim, x + (j * bay) / 3, 1.38, 0.391, 0.023, 2.25, 0.032)
+        for (const y of [0.54, 1.49, 2.34]) k.box(k.metal, trim, x, y, 0.399, bay, 0.044, 0.04)
+      }
+    }
+    return
+  }
+  // Scissor grille. Clip every diagonal to its own bay.
+  const count = id === 7 ? 10 : 7
+  const step = w / count
+  for (let j = 0; j < count; j++) {
+    const x = -w / 2 + step * (j + 0.5)
+    for (const s of [-1, 1])
+      for (const h of [0.902, 1.952]) {
+        k.part(
+          tile,
+          k.metal,
+          0x565a52,
+          x,
+          h,
+          0.351 + s * 0.009,
+          Math.hypot(step, 1.06),
+          0.041,
+          0.021,
+          0,
+          0,
+          s * Math.atan2(1.06, step)
+        )
+        if (s === 1) k.part(nail, k.alloy, 0xd8c086, x, h, 0.372, 0.051, 0.036, 0.051, PI / 2)
+      }
+    k.box(k.metal, trim, x + step / 2, 1.421, 0.369, 0.035, 2.177, 0.033)
+  }
+  k.box(k.metal, 0x2d3631, 0, 1.347, 0.38, 0.094, 2.422, 0.049)
+}
+
+export function shutter(k: Kit, s: number, id: number, design: number) {
+  const w = s - 0.819
+  const paint = [0xcbcac4, 0x70998e, 0x8f4843, 0x8a734c, 0x567580, 0xc4bda2, 0x536058, 0x828899][design]
+  const lockX =
+    design === 3
+      ? 0.244 * w
+      : design === 4
+        ? 0.075 * w
+        : design === 1
+          ? -0.218 * w
+          : design === 6
+            ? (id === 0 ? -0.146 : 0.16) * w
+            : 0
+  const gap = design === 2 ? 0.33 : design === 5 ? 0.19 : 0
+  if (id === 8) books(k, w, design)
+  else {
+    const rollH = 2.52 - gap
+    k.box(k.shutter, paint, 0, 1.37 + gap * 0.5, 0.242, w + 0.019, rollH, 0.055)
+    k.sheet(runOff(k), 0xdab679, 0, 1.355 + gap * 0.5, 0.299, w - 0.047, rollH - 0.183)
+    if (gap) {
+      // Inside shadow, low crates and the bent lower edge.
+      k.box(k.flat, 0x0a100f, 0, 0.14 + 0.5 * gap, 0.231, w, gap, 0.025)
+      for (const a of [-1, 1])
+        k.box(
+          k.wood,
+          a > 0 ? 0x864c2e : 0x52433b,
+          a * 1.65,
+          0.123 + gap * 0.24,
+          0.262,
+          0.724,
+          gap * 0.54,
+          0.041
+        )
+    }
+    const count = [23, 17, 18, 25, 16, 21, 15, 23][design]
+    const bend = [0.31, -0.26, 0.13, 0.27, -0.31, -0.09, 0.18, -0.24][design] * w * 0.71
+    for (let i = 0; i < count; i++) {
+      const color = (design === 1 || design === 6) && i === count - 3 ? 0xd4ac60 : i % 5 ? paint : 0x59554e
+      const y = 0.155 + gap + ((i + 0.5) * (rollH - 0.078)) / count
+      if ((design === 0 || design === 2 || design === 5) && i >= 1 && i < 5) {
+        const buckle = Math.sin((i * PI) / 5) * 0.108
+        for (const side of [-1, 1]) {
+          const span = w * 0.5 - side * bend
+          k.part(
+            rib,
+            k.alloy,
+            color,
+            bend + side * span * 0.5,
+            y,
+            0.265 + buckle * 0.5,
+            Math.hypot(span, buckle),
+            0.048,
+            0.032,
+            0,
+            side * Math.atan2(buckle, span)
+          )
+        }
+      } else k.part(rib, k.metal, color, 0, y, 0.265, w, 0.046, 0.032)
+    }
+    if (design === 3 || design === 1) {
+      // Inset personnel door with a kick plate, louvres and a wired pane.
+      const x = lockX
+      k.box(k.aged, design === 3 ? 0x714732 : 0x21493e, x, 1.185, 0.329, 1.128, 2.179, 0.069)
+      k.box(k.glass, 0x203238, x, 1.67, 0.372, 0.834, 0.82, 0.029)
+      for (const a of [-1, 1]) {
+        k.box(k.metal, 0x292c2b, x + a * 0.572, 1.208, 0.357, 0.079, 2.246, 0.119)
+        k.box(k.metal, 0xa29376, x, 1.67 + a * 0.421, 0.398, 0.919, 0.047, 0.044)
+      }
+      for (let j = -2; j <= 2; j++)
+        k.part(tile, k.metal, 0x534e42, x + j * 0.16, 1.67, 0.411, 0.023, 0.816, 0.039)
+      for (let j = 0; j < 3; j++)
+        k.part(tile, k.metal, 0x222723, x, 0.541 + j * 0.069, 0.383, 0.595, 0.036, 0.054)
+      k.box(k.alloy, 0x9f907e, x, 0.268, 0.385, 0.961, 0.215, 0.036)
+      k.box(k.metal, 0xd6b170, x + 0.348, 1.055, 0.414, 0.186, 0.045, 0.087)
+    }
+    if (design === 4 || design === 6 || design === 5) {
+      const rail = design === 5 ? 0.31 * w : lockX
+      k.box(k.aged, 0x283336, rail, 1.344 + gap / 2, 0.332, 0.156, rollH, 0.112)
+      for (const s of [-1, 1]) {
+        const x = rail + s * 0.173
+        k.part(tile, k.metal, 0x726f60, x, 1.071, 0.343, 0.111, 0.242, 0.064)
+        k.part(tile, k.alloy, 0xceb691, x, 1.044, 0.394, 0.049, 0.17, 0.043)
+        if (id !== 0 && (design === 4 || design === 6))
+          for (let j = 0; j < (design === 6 ? 3 : 5); j++) {
+            const cx = rail + s * (0.346 + 0.354 * j)
+            k.part(tile, k.alloy, 0x9b9b83, cx, 2.246, 0.305, 0.299, 0.151, 0.054)
+            k.part(tile, k.glass, 0x142627, cx, 2.246, 0.338, 0.235, 0.106, 0.017)
+          }
+      }
+    }
+    if (id === 0 && design === 6) {
+      const x = w * 0.242
+      k.box(k.metal, 0xc19878, x, 1.363, 0.34, 1.46, 0.701, 0.14)
+      k.box(k.glass, 0x172329, x, 1.367, 0.415, 1.29, 0.572, 0.049)
+      for (const a of [-1, 1]) {
+        k.box(k.aged, 0x5a3222, x + a * 0.784, 1.357, 0.407, 0.195, 0.759, 0.121)
+        for (let j = -1; j <= 1; j++)
+          k.part(tile, k.alloy, 0xaf9673, x + j * 0.392, 1.36, 0.458, 0.037, 0.689, 0.04, 0, 0, a * 0.58)
+      }
+      k.box(k.aged, 0x8c2321, x, 1.761, 0.553, 1.576, 0.066, 0.543, 0.204)
+      k.box(k.alloy, 0x847967, x, 1.016, 0.49, 1.503, 0.078, 0.278)
+      k.box(k.light, 0xf4b250, x, 1.683, 0.516, 0.666, 0.021, 0.032)
+    } else if (id === 0) {
+      // A night pharmacy can dispense medicine through a small protected
+      // hatch without raising the shutter. Keep the counter off the walkway.
+      const x = -w * 0.214
+      k.box(k.aged, 0x8a846e, x, 1.41, 0.339, 1.14, 0.96, 0.13)
+      k.box(k.glass, 0x172833, x, 1.48, 0.415, 0.978, 0.655, 0.042)
+      k.box(k.aged, 0x382f2d, x, 1.075, 0.435, 0.788, 0.124, 0.095)
+      k.box(k.alloy, 0xb8ad90, x, 0.946, 0.498, 1.16, 0.063, 0.395)
+      for (let b = -2; b <= 2; b++)
+        k.part(tile, k.alloy, 0x938d7b, x + b * 0.153, 1.487, 0.461, 0.027, 0.701, 0.028)
+      for (const sign of [-1, 1]) k.box(k.aged, 0x91332d, x + sign * 0.482, 1.41, 0.424, 0.087, 0.872, 0.06)
+      k.box(k.metal, 0x791c1c, x, 1.953, 0.429, 1.221, 0.134, 0.329, -0.17)
+      k.box(k.light, 0xf4e4aa, x, 1.872, 0.501, 0.836, 0.021, 0.045)
+    }
+    if (id === 9 || id === 6) {
+      // Reinforced delivery flap with a folded rain lip.
+      const x = design === 5 || design === 6 ? -0.27 * w : 0.274 * w
+      k.part(tile, k.aged, 0x80735c, x, 0.821, 0.32, 0.566, 0.294, 0.075)
+      k.part(tile, k.flat, 0x191919, x, 0.846, 0.363, 0.472, 0.076, 0.017)
+      k.part(tile, k.metal, 0xbdad8d, x, 0.893, 0.397, 0.486, 0.039, 0.092, 0.23)
+    }
   }
   for (const a of [-1, 1]) {
     k.part(bead, k.alloy, metal, a * (w * 0.5 - 0.009), 1.419, 0.263, 2.464, 0.083, 0.061, 0, 0, PI / 2)
@@ -348,11 +513,18 @@ export function shutter(k: Kit, s: number, id: number) {
         0.028,
         PI / 2
       )
-    k.part(tile, k.metal, metal, a * 1.74, 0.324, 0.307, 0.119, 0.152, 0.035)
-    k.part(tile, k.metal, 0x696159, a * 1.74, 0.312, 0.363, 0.177, 0.044, 0.089)
+    if (design === 0 || design === 2 || design === 7) {
+      k.part(tile, k.metal, metal, a * 1.74, 0.324 + gap, 0.307, 0.119, 0.152, 0.035)
+      k.part(tile, k.metal, 0x696159, a * 1.74, 0.312 + gap, 0.363, 0.177, 0.044, 0.089)
+    }
   }
-  k.part(rim, k.metal, 0x9e8463, 0, 0.267, 0.387, 0.109, 0.151, 0.182)
-  k.part(tile, k.alloy, 0xa38859, 0, 0.176, 0.386, 0.137, 0.115, 0.079)
+  const highLock = id === 8 || design === 4 || design === 6
+  const y = highLock ? 1.106 : 0.267 + gap
+  const x = id === 8 ? (design === 3 ? -w / 6 : design === 1 ? w / 8 : 0) : lockX
+  k.box(k.metal, 0x2c3031, 0, 0.162 + gap, 0.305, s - 0.7, 0.097, 0.094)
+  k.box(k.metal, 0x6b655d, x, y - 0.015, 0.387, 0.252, 0.109, 0.055)
+  k.part(rim, k.metal, 0x9e8463, x, y, 0.428, 0.109, 0.151, 0.182)
+  k.part(tile, k.alloy, 0xa38859, x, y - 0.091, 0.428, 0.137, 0.115, 0.079)
 }
 // Revolved shoulders, necks and screw collars are shared by all storefronts.
 // Diameters and heights vary by stock; the barley-coloured paper wraps are separate.
@@ -445,7 +617,8 @@ function packagePrint(k: Kit) {
   printedLabels.set(k, bands)
   return bands
 }
-export function storefront(k: Kit, s: number, id: number) {
+const produce = detail(new T.SphereGeometry(0.5, 9, 6))
+export function storefront(k: Kit, s: number, id: number, alternate = false) {
   const rng = createSeededRandom(id * 6 + k.index)
   const bands = packagePrint(k)
   for (const x of [-2.81, -1.198, 0.11, 1.592, 2.848])
@@ -456,6 +629,53 @@ export function storefront(k: Kit, s: number, id: number) {
   for (const sign of [-1, 1]) {
     for (const h of [0.638, 1.11, 1.533]) {
       k.part(tile, k.wood, 0x856840, sign * 2.048, h, 0.302, 1.216, 0.039, 0.088)
+      if (id === 7) {
+        for (let j = -2; j <= 2; j++) {
+          if (rng() < 0.22) continue
+          const x = sign * 2.048 + j * 0.231
+          k.part(
+            produce,
+            k.flat,
+            j % 2 ? 0xe3a757 : 0xc98641,
+            x,
+            h + 0.155,
+            0.303,
+            0.154,
+            0.344,
+            0.084,
+            0,
+            0,
+            0.416
+          )
+          for (let cut = 0; cut < 3; cut++)
+            k.part(
+              tile,
+              k.flat,
+              0xffdd88,
+              x + 0.024 - cut * 0.024,
+              h + 0.098 + cut * 0.058,
+              0.347,
+              0.099,
+              0.014,
+              0.012,
+              0,
+              0,
+              -0.201
+            )
+        }
+        continue
+      }
+      if (id === 4 && (k.index === 1 || alternate)) {
+        const colour = h < 1 ? 0xa1a451 : h < 1.4 ? 0xe47021 : 0xca3022
+        for (let j = -4; j <= 4; j++) {
+          const x = sign * 2.048 + j * 0.123
+          k.part(produce, k.flat, colour, x, h + 0.078, 0.3, 0.12, 0.132, 0.112)
+          if (j < 4 && rng() > 0.36)
+            k.part(produce, k.flat, colour, x + 0.061, h + 0.177, 0.3, 0.122, 0.125, 0.112)
+        }
+        k.part(tile, k.wood, 0xae804a, sign * 2.048, h + 0.034, 0.364, 1.216, 0.074, 0.018)
+        continue
+      }
       // Shelves holding old tea tins, cloudy bottles, short stacks of paper
       // and conspicuous gaps where food and supplies have been taken.
       for (let j = 0; j < 8; j++) {

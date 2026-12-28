@@ -250,3 +250,23 @@ body[data-page='play'] #game {
     width: 100%;
   }
 }
+
+.graphics-wait {
+  max-width: min(90vw, 30rem);
+  margin: auto;
+  padding: 1.3rem 1.6rem;
+  border: 1px solid #7d7666;
+  border-left: 3px solid #eab669;
+  color: #f8f5ec;
+  background: #111a1e;
+  font-size: 1.1rem;
+}
+.graphics-wait::backdrop {
+  background: #06090bba;
+}
+.graphics-wait p {
+  font-size: 0.96rem;
+  line-height: 1.35;
+  margin: 1em 0;
+  color: #d8d4c8;
+}

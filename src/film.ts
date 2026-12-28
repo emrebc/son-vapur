@@ -1,5 +1,7 @@
+import { HdrOutput } from './hdrOutput'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { Exposure } from './exposure'
 
 // Keep the light transport linear until presentation. A quarter-size bright
 // pass feeds a separable glow. The HUD stays in CSS and never blooms.
@@ -55,7 +57,7 @@ void main(){
     axis=mat2(-.73737,-.67549,.67549,-.73737)*axis;
   }
   float ao=1.-min(.57,sum*.155);
-  gl_FragColor=vec4(vec3(ao),1.);
+  gl_FragColor=vec4(ao,clamp(-p.z/22.,0.,1.),0.,1.);
 }`
 const composite = `
 varying vec2 tex;
@@ -69,6 +71,14 @@ uniform sampler2D occlusion;
 uniform sampler2D handsDepth;
 uniform float amount;
 uniform float exposureScale;
+uniform bool hdrOutput;
+uniform bool useMeter;
+uniform sampler2D exposureStops;
+vec2 contactTap(vec2 offset, float depth){
+  vec2 tap=texture2D(occlusion,tex+offset).rg;
+  float match=1.-smoothstep(.006,.019,abs(depth-tap.g));
+  return vec2(tap.r,1.)*match;
+}
 void main(){
   vec3 rgb=texture2D(source,tex).rgb;
   // A gentle falloff outside the central 60% without a scope mask.
@@ -83,10 +93,13 @@ void main(){
   vec3 glow=texture2D(bloom,tex).rgb;
   if(useContact && texture2D(handsDepth,tex).r>.99999){
     vec2 px=vec2(1.)/vec2(textureSize(occlusion,0));
-    float ao=texture2D(occlusion,tex).r*.4;
-    ao+=.15*(texture2D(occlusion,tex+px).r+texture2D(occlusion,tex-px).r);
+    // Reject neighbours on a different depth layer at silhouette edges.
+    vec2 center=texture2D(occlusion,tex).rg;
+    vec2 sum=vec2(center.r,1.)*.4;
+    sum+=.15*(contactTap(px,center.g)+contactTap(-px,center.g));
     px.x=-px.x;
-    ao+=.15*(texture2D(occlusion,tex+px).r+texture2D(occlusion,tex-px).r);
+    sum+=.15*(contactTap(px,center.g)+contactTap(-px,center.g));
+    float ao=sum.x/sum.y;
     rgb*=ao;
   }
   float luma=dot(rgb,vec3(.21,.72,.07));
@@ -95,8 +108,17 @@ void main(){
   rgb+=glow*amount;
   rgb=mix(vec3(dot(rgb,vec3(.21,.72,.07))),rgb,.90);
   rgb=max(rgb,vec3(0.));
-  gl_FragColor=vec4(rgb*exposureScale,1.);
+  float stops=useMeter?texelFetch(exposureStops,ivec2(0),0).r:0.;
+  gl_FragColor=vec4(rgb*exposureScale*exp2(stops),1.);
+  vec3 sceneLight=gl_FragColor.rgb;
   #include <tonemapping_fragment>
+  if(hdrOutput) {
+    // Preserve the highlight shoulder from the linear half-float target.
+    vec3 high=max(sceneLight-vec3(1.),vec3(0.));
+    vec3 expanded=gl_FragColor.rgb+3.*high/(high+2.);
+    gl_FragColor=vec4(log2(vec3(1.)+64.*expanded)/log2(257.),1.);
+    return;
+  }
   #include <colorspace_fragment>
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy+floor(clock*12.),vec2(.06711056,.00583715))));
   gl_FragColor.rgb+=.024*(noise-.5);
@@ -108,6 +130,7 @@ export class Film {
     samples: 2,
     depthTexture: new T.DepthTexture(1, 1),
   })
+  private exposure = new Exposure(vert, this.main.texture, this.main.depthTexture!)
   private ao = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
   private occlude = new T.ShaderMaterial({
     depthTest: false,
@@ -147,15 +170,25 @@ export class Film {
       warmth: { value: 0 },
       amount: { value: 0.23 },
       exposureScale: { value: 1 },
+      hdrOutput: { value: false },
+      useMeter: { value: false },
+      exposureStops: { value: null },
     },
     vertexShader: vert,
     fragmentShader: composite,
   })
   private quad = new FullScreenQuad(this.blur)
-  constructor(private renderer: T.WebGLRenderer) {}
+  private hdr: HdrOutput
+  constructor(private renderer: T.WebGLRenderer) {
+    this.hdr = new HdrOutput(renderer.domElement)
+  }
   begin(q: number) {
     const r = this.renderer
-    if (!q || !r.extensions.has('EXT_color_buffer_float')) return false
+    if (!q || !r.extensions.has('EXT_color_buffer_float')) {
+      this.hdr.hide()
+      this.exposure.reset()
+      return false
+    }
     const { x, y } = r.getDrawingBufferSize(this.size)
     this.grade.uniforms.useContact.value = q === 2
     const samples = q === 2 ? 4 : 2
@@ -195,16 +228,28 @@ export class Film {
     b.stride.value.set(0, 1.36 / this.glow.height)
     r.setRenderTarget(this.glow)
     this.quad.render(r)
-    this.quad.material = this.grade
     g.clock.value = time
     g.focus.value = focus
     g.warmth.value = i === 1 || i === 4 ? 1 : 0
     g.amount.value = [0.32, 0.14, 0.23, 0.3, 0.16][i]
     g.exposureScale.value = [0.85, 0.93, 1.01, 1, 0.93][i]
+    const meterTime = g.useContact.value ? time : 0
+    g.exposureStops.value = this.exposure.update(r, this.quad, meterTime, g.exposureScale.value)
+    g.useMeter.value = g.exposureStops.value !== null
+    this.quad.material = this.grade
     r.setRenderTarget(null)
+    if (this.hdr.begin(g.useContact.value ? 2 : 1)) {
+      g.hdrOutput.value = true
+      this.quad.render(r)
+      this.hdr.present()
+      g.hdrOutput.value = false
+      this.grade.uniformsNeedUpdate = true
+    }
     this.quad.render(r)
   }
   dispose() {
+    this.hdr.dispose()
+    this.exposure.dispose()
     this.quad.dispose()
     this.blur.dispose()
     this.grade.dispose()

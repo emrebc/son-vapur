@@ -132,5 +132,8 @@ test('Loading reflects real asset completion, cancels and retries without starti
   expect(history.at(-1)).toBe(100)
   await expect(page.locator('#transit')).toBeHidden()
   await expect(page.locator('#boss')).toBeHidden()
-  expect(await page.evaluate(() => window.qa.run.enemies.length)).toBe(11)
+  const ids = await page.evaluate(() => window.qa.run.enemies.map((e) => e.id))
+  // Karaköy starts with the increased street population and one boss.
+  expect(ids).toHaveLength(Math.round(17 * 1.5) + 1)
+  expect(new Set(ids).size).toBe(ids.length)
 })

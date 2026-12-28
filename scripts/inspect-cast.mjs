@@ -19,7 +19,7 @@ try {
     qa.freeze(true)
     qa.config.quality = 2
     qa.config.volume = 0
-    qa.start(1)
+    qa.start(3)
   })
   await page.waitForTimeout(1200)
   const sheets = await page.evaluate(async () => {

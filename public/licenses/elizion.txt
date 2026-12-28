@@ -1,0 +1,12 @@
+Desert Eagle by ELIZION (2020)
+https://sketchfab.com/ELIZION
+https://sketchfab.com/3d-models/desert-eagle-cabde59f5cf24effaf80536e35d04e95
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Son Vapur adaptation: adjusted scale and orientation, removed the display cartridge, regrouped the geometry for the game's animated view and surface finishes, added hand and muzzle markers, and recompressed the geometry and textures. No endorsement implied.
+
+Source file from the Objaverse 1.0 collection (Allen Institute for AI, ODC-By 1.0)
+https://huggingface.co/datasets/allenai/objaverse
+https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-155/cabde59f5cf24effaf80536e35d04e95.glb
+https://opendatacommons.org/licenses/by/1-0/

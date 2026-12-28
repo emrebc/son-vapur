@@ -1,0 +1,8 @@
+Limb proportions and directional pose samples were prepared in Blender
+using MPFB, Rigify and GameRig. The MakeHuman base.obj used as the
+reference is marked CC0 in its header.
+https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The game ships fitted measurements and original motion samples.
+No Blender add-ons or MakeHuman model files are distributed with it.

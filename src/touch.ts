@@ -1,6 +1,7 @@
 import {
   createElement,
   Smartphone,
+  Map as MapIcon,
   RotateCw,
   Flashlight,
   Pause,
@@ -24,7 +25,7 @@ export function setupTouch(input: Input, current: () => Run | undefined, pause: 
   const key = (name: string, label: string, svg: IconNode) =>
     `<button type="button" data-pad="${name}" aria-label="${label}">${icon(svg)}</button>`
   root.innerHTML = `<div id="stick">${icon(ChevronsUp)}<i></i></div>
-    ${key('pause', 'Duraklat', Pause)}${key('flash', 'Fener', Flashlight)}
+    ${key('route', 'Harita', MapIcon)}${key('pause', 'Duraklat', Pause)}${key('flash', 'Fener', Flashlight)}
     ${key('aim', 'Odaklan', Scan)}${key('reload', 'Şarjör değiştir', RotateCw)}
     ${key('fire', 'Ateş et', Crosshair)}${key('swap', 'Sonraki silah', Repeat2)}`
   const rotate = document.createElement('div')
@@ -64,6 +65,7 @@ export function setupTouch(input: Input, current: () => Run | undefined, pause: 
     const r = current()
     if (!r) return
     button('flash').setAttribute('aria-pressed', String(r.flash))
+    button('route').setAttribute('aria-pressed', String(r.showMap))
     button('swap').hidden = r.profile.owned.length < 2
   }
   root.onpointerdown = (e) => {
@@ -73,6 +75,11 @@ export function setupTouch(input: Input, current: () => Run | undefined, pause: 
     const kind =
       (e.target as Element).closest('button')?.dataset.pad ??
       (e.clientX < innerWidth * 0.42 ? 'move' : 'look')
+    if (kind === 'route') {
+      r.showMap = !r.showMap
+      button('route').setAttribute('aria-pressed', String(r.showMap))
+      return
+    }
     if (kind === 'pause') {
       pause()
       return

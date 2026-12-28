@@ -27,6 +27,17 @@ B=/Applications/Blender.app/Contents/MacOS/Blender
 
 İlk iki komut sadece GLB dosyalarını günceller. Yüz komutu ara geometriyi yeniler, TypeScript verisini yazar ve yüz sahnesini kaydeder. Burun ve kulak ölçüleri değiştiyse `src/faceSculpt.ts` ile `src/anatomy.ts` içindeki yerleşimi kontrol et.
 
+## GLB sıkıştırma
+
+Oyun, Blender'dan yeni çıkan GLB'leri ve `EXT_meshopt_compression` kullanılan dosyaları aynı yükleyiciyle okur. Dışa aktarım sonrasında iki dosyayı da aşağıdaki komutlarla paketleyebilirsin. İlk komut orijinalleri yerinde bırakır, yeniden açtığı modellerin düğümlerini, malzemelerini ve bütün sayısal dizilerini kaynaklarla karşılaştırır. Sonraki komut başarılı çıktıları oyun dizinine kopyalar.
+
+```sh
+node scripts/optimize-models.mjs public/models artifacts/models-compressed &&
+  cp artifacts/models-compressed/{armory,gloves}.glb public/models/
+```
+
+İlk geçişte 23 silah grubu ve dokuz eldiven parçasındaki 345 dizi, üçgen indekslerinin sırası dahil, birebir korundu. Toplam dosya boyutu 8.314.216 bayttan 5.929.896 bayta düştü. Bu işlem üçgen sayısını değiştirmez.
+
 ## Doğrulama
 
 ```sh

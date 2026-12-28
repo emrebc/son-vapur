@@ -1,0 +1,12 @@
+{
+  "name": "son-vapur-route-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "cd ../.. && node tools/campaign/districts.mjs && node tools/campaign/recast.mjs && node tools/campaign/rapier.mjs"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "recast-navigation": "0.44.0"
+  }
+}

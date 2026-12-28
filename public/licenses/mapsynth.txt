@@ -1,0 +1,11 @@
+Generated bridge surface, asphalt_01
+
+Source tool: https://github.com/xirtus/Mapsynth
+Revision: f214b8ba8571c7a2834779e0368d5d0a961302d5
+Tool license: MPL-2.0
+Preset: presets/asphalt_01.preset, seed 7, physical size 2.08 m.
+Command: mapsynth preset asphalt_01 --size 1024 --out out/
+
+These PNGs are the previous bridge surface. The current in-game bridge
+uses the assets documented in poly-haven-asphalt.txt.
+The Rust generator is not distributed with the game.

@@ -1,0 +1,9 @@
+{
+  "name": "son-vapur-tree-baker",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@dgreenheck/ez-tree": "1.1.0",
+    "three": "0.188.0"
+  }
+}

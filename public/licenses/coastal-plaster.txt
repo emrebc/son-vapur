@@ -1,0 +1,11 @@
+Son Vapur • Exterior wall scans
+
+Worn Mossy Plasterwall, Amal Kumar
+https://polyhaven.com/a/worn_mossy_plasterwall
+
+Peeling Painted Wall, Dimitrios Savva
+https://polyhaven.com/a/peeling_painted_wall
+
+CC0 1.0 Universal • https://polyhaven.com/license
+Local 1024 px copies of Diffuse, OpenGL normal, arm and Displacement.
+Re-encoded as JPEG for the game. Colour variation is applied in the shader.

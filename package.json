@@ -14,20 +14,27 @@
     "check:format": "prettier --check src tests scripts index.html *.ts",
     "inspect:combat": "node scripts/stress.mjs",
     "inspect:models": "node scripts/inspect-models.mjs",
-    "inspect:cast": "node scripts/inspect-cast.mjs"
+    "inspect:cast": "node scripts/inspect-cast.mjs",
+    "inspect:impacts": "node scripts/inspect-impacts.mjs"
   },
   "dependencies": {
     "@fontsource/anton": "^6.0.0",
     "@fontsource/barlow-condensed": "^6.0.0",
     "@fontsource/ibm-plex-mono": "^6.0.0",
     "lucide": "^1.96.0",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "three.quarks": "^0.18.0",
+    "yuka": "^0.7.8"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
     "@playwright/test": "^1.60.0",
     "@types/node": "^25.9.0",
     "@types/pngjs": "^6.0.5",
     "@types/three": "^0.188.0",
+    "@types/yuka": "^0.7.4",
+    "meshoptimizer": "^1.3.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",

@@ -5,10 +5,15 @@ export const accents = ['howl', 'glass', 'gate', 'cart', 'chains', 'gulls', 'pho
 export type Accent = (typeof accents)[number]
 const palettes: Accent[][] = [
   ['howl', 'glass', 'gate', 'foghorn'],
+  ['glass', 'chains', 'howl'],
+  ['gate', 'gulls', 'foghorn', 'glass'],
   ['gate', 'howl', 'glass', 'gulls'],
   ['cart', 'phone', 'glass'],
+  ['chains', 'glass', 'phone'],
   ['chains', 'gate'],
+  ['chains', 'gate', 'gulls'],
   ['gulls', 'foghorn', 'gate'],
+  ['foghorn', 'chains', 'glass', 'gulls'],
 ]
 type Zone = { center: Point; source: Point; clip: Accent; delay: number; played: boolean }
 type Pending = { zone: Zone; at: number }
@@ -22,7 +27,7 @@ export class Accents {
   private radius: number
   constructor(map: District, seed: number) {
     const rng = createSeededRandom(seed),
-      pool = palettes[map.index].slice()
+      pool = palettes[map.chapter].slice()
     this.radius = map.side * 0.69
     // Pick one bend near the start and another much later. Optional third
     // event in a side alley. Without replacement, even on a full backtrack.

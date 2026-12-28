@@ -1,3 +1,4 @@
+import { wallMesh } from './wallMesh'
 import { bedding } from './linen'
 import { plate } from './signage'
 import { surface } from './surfaces'
@@ -8,7 +9,13 @@ import type { Point } from './map'
 
 const PI = Math.PI
 const white = 0xffffff
-type Bucket = { geo: T.BufferGeometry; mat: T.Material; matrices: T.Matrix4[]; colors: T.Color[] }
+type Bucket = {
+  interior: boolean
+  geo: T.BufferGeometry
+  mat: T.Material
+  matrices: T.Matrix4[]
+  colors: T.Color[]
+}
 export type Lamp = { p: T.Vector3; color: number; power: number; range: number; flicker: boolean }
 function canvas(w: number, h: number) {
   const c = document.createElement('canvas')
@@ -61,8 +68,9 @@ function contactTexture() {
 // Split chunks along a different fault per template. Equal vertices of the
 // non-indexed hull move together so seams stay closed. Retain a little of
 // the face normal at each edge for a chipped, rounded stone silhouette.
-function aggregate(seed: number) {
-  const g = new T.IcosahedronGeometry(0.5, 3)
+function aggregate(seed: number, mobile: boolean) {
+  const g = new T.IcosahedronGeometry(0.5, mobile ? 1 : 3)
+  g.userData.detail = true
   const vertex = g.attributes.position
   const rng = createSeededRandom(seed)
   const points = new Map<string, number[]>()
@@ -105,8 +113,78 @@ function aggregate(seed: number) {
     uv.setXY(i, uv.getX(i) * 0.32 + (seed % 21) * 0.043, uv.getY(i) * 0.18 + (seed % 17) * 0.062)
   return g
 }
+// Fixed scenery is batched by material across the district. In the single
+// mobile pass, cull small spatial clusters without issuing extra draw calls.
+// Keep full bounds for sorting and leave the vehicle raycast targets intact.
+function cullClusters(mesh: T.InstancedMesh, transforms: T.Matrix4[]) {
+  const geo = mesh.geometry
+  const vertices = geo.index?.count ?? geo.attributes.position.count
+  if (mesh.count < 8 || vertices * mesh.count < 6000 || geo.userData.vehicleSurface || !mesh.instanceColor)
+    return
+  if (!geo.boundingBox) geo.computeBoundingBox()
+  const grid = new Map<string, { box: T.Box3; visible: boolean }>()
+  const bounds = new T.Box3()
+  const cells = transforms.map((m) => {
+    const e = m.elements
+    const key = Math.floor(e[12] / 3) + '/' + Math.floor(e[13] / 3) + '/' + Math.floor(e[14] / 3)
+    let cell = grid.get(key)
+    if (!cell) {
+      cell = { box: new T.Box3(), visible: true }
+      grid.set(key, cell)
+    }
+    cell.box.union(bounds.copy(geo.boundingBox!).applyMatrix4(m))
+    return cell
+  })
+  if (grid.size < 2) return
+  const clusters = Array.from(grid.values())
+  const matrix = mesh.instanceMatrix,
+    color = mesh.instanceColor
+  const sourceMatrix = matrix.array.slice(),
+    sourceColor = color.array.slice()
+  matrix.setUsage(T.DynamicDrawUsage)
+  color.setUsage(T.DynamicDrawUsage)
+  mesh.computeBoundingSphere()
+  mesh.intersectsFrustum = (frustum) => {
+    let changed = false
+    for (const cell of clusters) {
+      const visible = frustum.intersectsBox(cell.box)
+      if (visible !== cell.visible) {
+        changed = true
+        cell.visible = visible
+      }
+    }
+    if (!changed) return mesh.count > 0
+    // Preserve the original ordering. Copy whole runs of visible objects.
+    let count = 0
+    for (let i = 0; i < cells.length;) {
+      if (!cells[i].visible) {
+        i++
+        continue
+      }
+      const first = i
+      do i++
+      while (i < cells.length && cells[i].visible)
+      matrix.array.set(sourceMatrix.subarray(16 * first, 16 * i), 16 * count)
+      color.array.set(sourceColor.subarray(3 * first, 3 * i), 3 * count)
+      count += i - first
+    }
+    mesh.count = count
+    if (count) {
+      for (const attribute of [matrix, color]) {
+        attribute.clearUpdateRanges()
+        attribute.addUpdateRange(0, count * attribute.itemSize)
+        attribute.needsUpdate = true
+      }
+    }
+    return count > 0
+  }
+}
+
 export class Kit {
   rng: () => number
+  // Furniture inside solid cabins is hidden from the sun and water.
+  // Keep it out of both auxiliary passes without fading it from the player.
+  interior = false
   private buckets = new Map<string, Bucket>()
   private base = new T.Matrix4()
   private transform = new T.Object3D()
@@ -118,12 +196,21 @@ export class Kit {
     side: T.DoubleSide,
   })
   private cube = new T.BoxGeometry()
+  private wallPanel?: T.BoxGeometry
+  private jamb?: T.BoxGeometry
+  wall(mat: T.Material, c: number, x: number, y: number, z: number, w: number, h: number, d: number) {
+    const geo =
+      w < h * 0.25 && w < 1
+        ? (this.jamb ??= wallMesh(this.quality, true))
+        : (this.wallPanel ??= wallMesh(this.quality))
+    this.part(geo, mat, c, x, y, z, w, h, d)
+  }
   private plane = new T.PlaneGeometry()
   private pod = new T.SphereGeometry(0.5, 24, 12)
   private rounded = new RoundedBoxGeometry(1, 1, 1, 2, 0.11)
-  private rod = new T.CylinderGeometry(0.5, 0.5, 1, 10)
+  readonly rod = new T.CylinderGeometry(0.5, 0.5, 1, 10)
   wheel = new T.CylinderGeometry(0.5, 0.5, 1, 32)
-  private rocks = [91, 122, 141].map(aggregate)
+  private rocks: T.BufferGeometry[]
   private gravel?: T.MeshStandardMaterial
   private surfaces = new Map<string, T.MeshStandardMaterial>()
   private finish(name: string, size: number, type: Parameters<typeof surface>[2]) {
@@ -154,6 +241,12 @@ export class Kit {
   }
   get stone() {
     return this.finish('cracked_concrete', 2.8, 'masonry')
+  }
+  get coastalPlaster() {
+    if (this.quality !== 2) return this.plaster
+    return this.index === 1
+      ? this.finish('peeling_painted_wall', 2.63, 'masonry')
+      : this.finish('worn_mossy_plasterwall', 2.42, 'masonry')
   }
   get plaster() {
     return this.finish('damaged_plaster', 4.36, 'masonry')
@@ -198,9 +291,11 @@ export class Kit {
     public quality = 1,
     public manager?: T.LoadingManager
   ) {
+    this.rocks = [91, 122, 141].map((seed) => aggregate(seed, quality === 0))
     this.rng = createSeededRandom(index + 43)
   }
   at(p: Point, angle = 0) {
+    this.interior = false
     this.base.makeRotationY(angle).setPosition(p.x, 0, p.z)
   }
   part(
@@ -220,10 +315,10 @@ export class Kit {
     // Small architectural relief is culled by street segment. Structural
     // components stay in global batches, so distant buildings stay intact.
     const zone = geo.userData.detail ? Math.floor((this.base.elements[14] + 6) / 15) : 'all'
-    const k = geo.id + '/' + mat.id + '/' + zone
+    const k = geo.id + '/' + mat.id + '/' + zone + (this.interior ? '/inside' : '')
     let b = this.buckets.get(k)
     if (!b) {
-      b = { geo, mat, matrices: [], colors: [] }
+      b = { interior: this.interior, geo, mat, matrices: [], colors: [] }
       this.buckets.set(k, b)
     }
     const t = this.transform
@@ -391,12 +486,14 @@ export class Kit {
     if (!geo) {
       const c = this.atlas,
         i = this.labels.size,
-        ax = (i % 5) * 408,
-        ay = Math.floor(i / 5) * 102
-      if (ay + 102 > 2048) throw Error('Sign atlas capacity exceeded')
+        cols = this.index === 2 ? 10 : this.index === 4 ? 8 : 5,
+        tile = Math.floor(512 / cols),
+        ax = (i % cols) * tile * 4,
+        ay = Math.floor(i / cols) * tile
+      if (ay + tile > 2048) throw Error('Sign atlas capacity exceeded')
       c.save()
       c.translate(ax, ay)
-      c.scale(408 / 512, 102 / 128)
+      c.scale(tile / 128, tile / 128)
       c.beginPath()
       c.rect(1, 1, 510, 126)
       c.clip()
@@ -442,7 +539,11 @@ export class Kit {
       geo = new T.PlaneGeometry()
       const uv = geo.attributes.uv
       for (let j = 0; j < 4; j++)
-        uv.setXY(j, (ax + 2 + uv.getX(j) * 404) / 2048, 1 - (ay + 2 + (1 - uv.getY(j)) * 98) / 2048)
+        uv.setXY(
+          j,
+          (ax + 2 + uv.getX(j) * (tile * 4 - 4)) / 2048,
+          1 - (ay + 2 + (1 - uv.getY(j)) * (tile - 4)) / 2048
+        )
       this.labels.set(key, geo)
     }
     this.part(geo, this.lettering, white, x, y, z, w, h, 1, 0, yaw, roll)
@@ -487,12 +588,15 @@ export class Kit {
         mesh.computeBoundingSphere()
         this.ornaments.push(mesh)
       }
+      if (b.interior) mesh.userData.interior = true
       mesh.receiveShadow = true
       if (b.mat === this.shadow) mesh.renderOrder = 2
       // The asynchronously filled scan slots have zero vertices at bake time.
       // Preserve their shadow pass while leaving tiny decorative relief out.
       const scan = b.geo.attributes.position.count === 0
-      const caster = (!b.geo.userData.detail || scan || b.geo.userData.solid) && b.geo !== this.plane
+      if (this.quality === 0 && !scan) cullClusters(mesh, b.matrices)
+      const caster =
+        !b.interior && (!b.geo.userData.detail || scan || b.geo.userData.solid) && b.geo !== this.plane
       mesh.castShadow =
         (this.index === 1 || this.index === 4) && !!caster && b.mat instanceof T.MeshStandardMaterial
       this.scene.add(mesh)

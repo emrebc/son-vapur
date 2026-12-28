@@ -13,6 +13,12 @@ test('Landscape touch controls, simultaneous movement and fire, rotation and rec
   expect(await page.evaluate(() => document.pointerLockElement)).toBeNull()
   const initial = await page.evaluate(() => window.qa.run.yaw)
   const flash = await page.evaluate(() => window.qa.run.flash)
+  const score = (await page.locator('#score').boundingBox())!
+  expect(score.x + score.width).toBeLessThan((await pad('route').boundingBox())!.x)
+  await pad('route').tap()
+  await expect(page.locator('#routeMap')).toBeVisible()
+  await pad('route').tap()
+  await expect(page.locator('#routeMap')).toBeHidden()
   await pad('flash').tap()
   expect(await page.evaluate(() => window.qa.run.flash)).toBe(!flash)
   const cdp = await page.context().newCDPSession(page)
@@ -42,7 +48,7 @@ test('Landscape touch controls, simultaneous movement and fire, rotation and rec
   await expect(pad('aim')).toHaveAttribute('aria-pressed', 'false')
   await expect(pad('fire')).toBeInViewport({ ratio: 1 })
   await pad('swap').tap()
-  await expect(page.locator('#slot small')).toHaveText('M4')
+  await expect(page.locator('#slot small')).toHaveText('M4A1')
   const fire = (await pad('fire').boundingBox())!
   await send('touchStart', [fire.x + fire.width / 2, fire.y + fire.height / 2])
   await page.waitForFunction(() => window.qa.run.shots >= 3)

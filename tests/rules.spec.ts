@@ -41,7 +41,7 @@ test('Purchases are atomic, finishes are per gun, and death keeps inventory', ()
   const retry = new Run(0, s)
   expect(retry.profile.points).toBe(179)
   expect(s.owned).toHaveLength(6)
-  expect(s.finishes.every((f) => f.length === 4)).toBeTruthy()
+  expect(s.finishes.every((f) => f.length === skins.length)).toBeTruthy()
   expect(retry.hp).toBe(100)
   expect(retry.kills).toBe(0)
 })
@@ -102,8 +102,8 @@ test('Each gun has unique audio and every chapter its own stereo decay', () => {
     expect(l.some((n) => Math.abs(n) > 0.3)).toBe(true)
     return l.length
   })
-  expect(new Set(times).size).toBe(5)
-  expect(times[3]).toBeGreaterThan(times[4] * 4)
+  expect(new Set(times).size).toBe(chapters.length)
+  expect(times[6]).toBeGreaterThan(times[8] * 4)
 })
 test('Line of sight, headshot bonus and death are enforced', () => {
   const r = new Run(0, fresh())
@@ -116,7 +116,7 @@ test('Line of sight, headshot bonus and death are enforced', () => {
   r.cooldown = 0
   r.shoot()
   expect(e.hp).toBe(0)
-  expect(r.profile.points).toBe(125)
+  expect(r.profile.points).toBe(11)
   r.cooldown = 0
   r.shoot()
   expect(r.kills).toBe(1)

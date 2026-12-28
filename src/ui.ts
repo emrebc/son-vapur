@@ -1,3 +1,5 @@
+import { rates } from './economy'
+import { drawRoute } from './routeMap'
 import { mobile } from './touch'
 import {
   createElement,
@@ -21,7 +23,7 @@ import {
   type IconNode,
 } from 'lucide'
 import { shopMarkup } from './shop'
-import { chapters, dispatches, type Save } from './data'
+import { chapters, type Save } from './data'
 import { Run } from './game'
 import { dist } from './map'
 import { createSeededRandom } from './random'
@@ -59,9 +61,31 @@ export function distress() {
   }
   document.documentElement.style.setProperty('--wear', 'url(' + c.toDataURL() + ')')
 }
+const muteIcon = (volume: number) => icon(volume ? Volume2 : VolumeX)
+export function syncSettings(s: Save) {
+  document.body.dataset.reduced = String(s.reduced)
+  const mute = $('[data-act="mute"]')
+  if (mute && mute.getAttribute('aria-pressed') !== String(!s.volume)) {
+    mute.setAttribute('aria-pressed', String(!s.volume))
+    mute.innerHTML = muteIcon(s.volume)
+  }
+  const slider = (id: string, text: string) => {
+    const range = $('#' + id)
+    if (!range) return
+    range.setAttribute('aria-valuetext', text)
+    $('#' + id + '-value').textContent = text
+  }
+  slider('volume', '%' + Math.round(s.volume * 100))
+  slider('sensitivity', s.sensitivity.toFixed(2).replace('.', ',') + '×')
+}
+
 export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
   const m = $('#menu')
+  const previous = document.body.dataset.page
+  const active = document.activeElement as HTMLElement | null
+  const keyboard = m.contains(active) && active?.matches(':focus-visible')
   document.body.dataset.page = page
+  document.body.dataset.reduced = String(s.reduced)
   $('#hud').hidden = page !== 'play'
   m.hidden = page === 'play' || page === 'loading'
   if (m.hidden) {
@@ -69,8 +93,8 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
     return
   }
   const top = `<header><div class="score">${pts(s.points)}</div>
-    <button data-act="mute" aria-label="Sesi aç veya kapat">${icon(s.volume ? Volume2 : VolumeX)}</button>
-    <button data-act="full" ${mobile && !document.fullscreenEnabled ? 'disabled' : ''} aria-label="Tam ekran">${icon(document.fullscreenElement ? Minimize : Maximize)}</button></header>`
+    <button data-act="mute" aria-label="Sessiz" aria-pressed="${!s.volume}">${muteIcon(s.volume)}</button>
+    <button data-act="full" ${mobile && !document.fullscreenEnabled ? 'disabled' : ''} aria-label="Tam ekran" aria-pressed="${!!document.fullscreenElement}">${icon(document.fullscreenElement ? Minimize : Maximize)}</button></header>`
   let body = ''
   if (page === 'home') {
     body = `<div class="start"><div class="city"><img alt="" src="./vapur.svg">İSTANBUL <i></i> TÜRKİYE</div>
@@ -82,39 +106,60 @@ export function show(page: Page, s: Save, r: Run | undefined, id = 0) {
     body = `<section>${head('SON VAPUR', 'Bölümler')}<nav class="levels">${chapters
       .map(
         (c, i) => `
-      <button data-act="level-${i}" ${i > s.unlocked ? 'disabled' : ''}><strong>0${i + 1}</strong>
-      <div>${upper(c.name)}<small>${c.when} &nbsp;•&nbsp; ${c.goal}</small></div>
-      ${icon(i > s.unlocked ? LockKeyhole : i < s.completed ? Check : ChevronRight)}</button>`
+      <button data-act="level-${i}" ${i > s.unlocked ? 'disabled' : ''}><strong>${String(i + 1).padStart(2, '0')}</strong>
+      <div>${upper(c.name)}<small>${c.when} &nbsp;•&nbsp; ${s.completed === chapters.length && !s.paid[c.key + '/revisit'] ? 'Tekrar bitir +' + (rates.encore + rates.revisit) + ' P' : c.goal}</small></div>
+      ${icon(i > s.unlocked ? LockKeyhole : s.won.includes(c.key) ? Check : ChevronRight)}</button>`
       )
       .join('')}</nav>${back()}</section>`
   } else if (page === 'shop') {
     body = shopMarkup(s, id, silhouettes)
   } else if (page === 'settings') {
     body = `<section class="settings">${head('SON VAPUR', 'Ayarlar')}
-      <label>Ses <input id="volume" type="range" min="0" max="1" step=".01" value="${s.volume}"></label>
+      <label for="volume">Ses <span class="setting-range"><input id="volume" type="range" min="0" max="1" step=".01" value="${s.volume}"><span id="volume-value" aria-hidden="true"></span></span></label>
       <label>Menü müziği <input id="music" type="checkbox" ${s.music ? 'checked' : ''}></label>
-      <label>${mobile ? 'Dokunma' : 'Fare'} hassasiyeti <input id="sensitivity" type="range" min=".2" max="2.4" step=".05" value="${s.sensitivity}"></label>
+      <label for="sensitivity">${mobile ? 'Dokunma' : 'Fare'} hassasiyeti <span class="setting-range"><input id="sensitivity" type="range" min=".2" max="2.4" step=".05" value="${s.sensitivity}"><span id="sensitivity-value" aria-hidden="true"></span></span></label>
       <label>Görüntü kalitesi <select id="quality">${['Performans', 'Dengeli', 'Yüksek'].map((q, i) => `<option value="${i}" ${s.quality === i ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
+      <label>Kamera salınımı <select id="headMotion" ${s.reduced ? 'disabled' : ''}>${['Kapalı', 'Hafif', 'Doğal'].map((name, i) => `<option value="${i / 2}" ${s.headMotion === i / 2 ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
       <label>Parlamayı ve sarsıntıyı azalt <input id="reduced" type="checkbox" ${s.reduced ? 'checked' : ''}></label>
-      ${mobile ? '<p class="touch-help">Sol tarafta sürükleyerek yürü, daha ileri iterek koş. Sağda kaydırarak bak. Ateş düğmesinde de nişan alabilirsin. Yakınlaşmak için odak simgesine dokun. Silah değiştirmek için mermi sayısına dokun.</p>' : ''}<div class="keys">${mono('W A S D', 'Hareket')}${mono('SHIFT', 'Koş')}${mono('SOL TIK', 'Ateş')}${mono('SAĞ TIK', 'Odaklan')}
-      ${mono('R', 'Doldur')}${mono('F', 'Fener')}${mono('1 – 6', 'Silah seç')}${mono('B', 'Cephanelik')}${mono('ESC', 'Duraklat')}</div>${back()}</section>`
+      ${mobile ? '<p class="touch-help">Sol tarafta sürükleyerek yürü, daha ileri iterek koş. Sağda kaydırarak bak. Ateş düğmesinde de nişan alabilirsin. Yakınlaşmak için odak simgesine dokun. Silah değiştirmek için mermi sayısına, rotayı görmek için harita simgesine dokun.</p>' : ''}<div class="keys">${mono('W A S D', 'Hareket')}${mono('SHIFT', 'Koş')}${mono('SOL TIK', 'Ateş')}${mono('SAĞ TIK', 'Odaklan')}
+      ${mono('R', 'Doldur')}${mono('F', 'Fener')}${mono('1 – 6', 'Silah seç')}${mono('B', 'Cephanelik')}${mono('M', 'Harita')}${mono('ESC / P', 'Duraklat')}${mono('TEKERLEK', 'Silah değiştir')}${mono('TAB', 'Menüde gezin')}</div>${back()}</section>`
   } else if (r) {
     const chapter = chapters[r.index],
       last = r.index === chapters.length - 1
     const title =
       page === 'pause' ? 'Duraklatıldı' : page === 'dead' ? 'Öldün' : last ? 'Tahliye tamam' : 'Bölüm sonu'
-    body = `<section>${head('0' + (r.index + 1) + '  /  ' + upper(chapter.name), title)}
+    body = `<section>${head(String(r.index + 1).padStart(2, '0') + '  /  ' + upper(chapter.name), title)}
       ${
         page === 'pause'
           ? ''
           : `<div class="results"><div><small>ÖLDÜRME</small>${r.kills}</div><div><small>İSABET</small>%${Math.round((100 * r.hits) / (r.shots || 1))}</div>
        <div><small>SÜRE</small>${num(Math.floor(r.time / 60))}:${num(Math.floor(r.time) % 60)}</div><div><small>KAZANÇ</small>+${r.earned} P</div></div>`
       }
-      ${page === 'pause' ? '' : `<p class="dispatch">${page === 'won' ? dispatches[r.index] : 'Puanların ve satın aldıkların sende kaldı. Bu bölüme tam canla dönebilirsin.'}</p>`}
-      <nav>${page === 'pause' ? btn('resume', 'DEVAM ET', Play, true) : page === 'won' && !last ? btn('next', 'SONRAKİ BÖLÜM', ChevronRight, true) : btn('retry', 'TEKRAR OYNA', RotateCcw, true)}
+      ${page === 'pause' ? '' : `<p class="dispatch">${page === 'won' ? chapter.dispatch : r.stage ? 'Puanların korundu. İlk görev noktasından tam canla devam edebilirsin.' : 'Puanların ve satın aldıkların sende kaldı. Bu bölüme tam canla dönebilirsin.'}</p>`}
+      <nav>${page === 'pause' ? btn('resume', 'DEVAM ET', Play, true) : page === 'won' && !last ? btn('next', 'SONRAKİ BÖLÜM', ChevronRight, true) : btn('retry', page === 'dead' && r.stage ? 'KONTROL NOKTASINA DÖN' : 'TEKRAR OYNA', RotateCcw, true)}
        ${shopButton()}${page === 'pause' ? settingsButton() : ''}${homeButton()}</nav></section>`
   }
   m.innerHTML = top + body
+  if (page === 'settings') syncSettings(s)
+  // A remount must keep a keyboard user at the same control. On return
+  // from a submenu restore its launcher rather than the first header icon.
+  if (previous !== page) m.scrollTop = 0
+  if (keyboard || (!mobile && previous === 'play' && page === 'pause')) {
+    const fromChild =
+      (page === 'home' || page === 'pause' || page === 'won' || page === 'dead') &&
+      (previous === 'shop' || previous === 'settings' || previous === 'chapters')
+    const restore = previous === page ? active?.dataset.act : fromChild ? previous : undefined
+    const selector = restore
+      ? '[data-act="' + restore + '"]'
+      : page === 'settings'
+        ? '#volume'
+        : page === 'chapters'
+          ? '[data-act="level-' + s.unlocked + '"]'
+          : page === 'shop'
+            ? '[data-act="select-' + id + '"]'
+            : '.primary'
+    m.querySelector<HTMLElement>(selector)?.focus({ preventScroll: previous === page })
+  }
 }
 
 const nodes = new Map<string, HTMLElement>()
@@ -126,37 +171,46 @@ function write(sel: string, val: string | number) {
   const o = el(sel)
   if (o.textContent !== String(val)) o.textContent = String(val)
 }
+// Side outlines follow the six inspection models, all facing left.
 const silhouettes = [
-  'M29 7h5V4h5v3h42V5h4v2h5v13H63l-3 8H48l-4 14H29l5-21-5-4z M51 20l-2 6h9l2-6Z',
-  'M16 8l5 2 3-4h14V3h5v3h19v4h40V6h4v5h3v8H63l-4 6h-7l-3 5H38l-6 13H16l9-23z M40 24l-1 4h8l2-4Z',
-  'M25 6h6V4h4v2h53V4h3v3h3v12H64l-4 10H46l-4 13H26l7-23h-8z M49 20l-2 6h11l2-6Z',
-  'M18 7l8 1 3-5h8v3h42l19 3h5V5h3v15H62l-3 10H44l-3 13H23l6-22-11-3z M46 21l-1 6h12l2-6Z',
-  'M2 11h21v2h10v-3h9V5h21v4H47v2h48V6h4v9h17v-2h6v6h-6v-1H97v4H65l5 18-13 2-4-17H44l-6 14H27l5-17H19L2 30z',
-  'M1 13h20l9 3 7-5h25v-2h10v3h24v3h10V7h4v8h12v5H97v4H70q2 8 11 13l-10 6q-11-8-13-19H46l-5 14H30l5-15H20L1 32z',
+  'M29 5h3v-1h2v1h33V3h3v2l2 5 2-2 2 3-2 3 2 3h-4l7 24H61l-5-18h-8l-3-3v-4H30v-3h-2V7z M47 16v4l2 1h6l-1-5z',
+  'M23 6h3l3-3 6 2h25l2-2h6v3h4l-1 3 5-2 2 2-4 3 4 5 5 20q-2 4-13 5l-4-16q-13 1-14-7h-3v-3H23z M28 7v2h7V7z M37 7v2h7V7z M46 7v2h6V7z M54 19q1 6 11 5l-2-5z',
+  'M32 6h3V4h2v2h32V4h3v2h2v9l-4 2 8 24-3 1H59l-4-17H45l-2-3v-5H32z M45 17v4l1 2h8v-6z',
+  'M22 8l2-3h6V3h2v2h17l4 1h17V4h4v2l3 3 2-1v4l-3 3 9 26H63l-6-14q-13 1-14-8v-3H23z M46 17q-2 8 11 8l-3-8z',
+  'M1 15h5v1h10l4-8h2l1 5h4v-2h21v-1h3v2h15V9h3v3h4v2h25v-2l19 2 3 1v16l-5-1-12-7-17-1v-5H73l-5 6 7 15-7 2-7-13h-6l-3 15-9-2 4-18H24v-3H6v1H1z M19 15h3l-1-4z M55 23v3h6l2-3z',
+  'M1 15h5V8h3v5h14l3-3h15V8h5v3h22l5 3 14 3 28-2 5 1v15l-24-1-16-7h-9l3 16h-7l-6-14h-7q-3 12-12 18l-7-6q7-5 9-15h-9l-10-2v-2H1z M55 21v3h5l2-3z',
 ]
 let slot = -1
 export function hud(r: Run) {
+  drawRoute(r)
   const ch = chapters[r.index],
     fight = r.fighting
-  write('#objective small', '0' + (r.index + 1) + '  /  ' + upper(ch.name) + '   •   ' + ch.when)
+  write('#objective small', upper(ch.name))
+  const goal = r.mapGoal
+  const known = goal && r.exploration.survey.has(goal)
+  write('#objective em', known && !r.transfer ? Math.round(dist(r.player, goal)) + ' m' : '')
+  write('#radio', r.exploration.hint)
+  el('#score').classList.toggle('active', r.showMap || r.time < r.scoreUntil)
   write(
     '#objective b',
-    r.open ? (r.index === 4 ? 'Vapura bin' : 'Çıkışa ilerle') : fight ? 'Geçidi aç' : ch.goal
+    r.open
+      ? ch.key === 'iskele'
+        ? 'Vapura bin'
+        : ch.key === 'vapur'
+          ? 'Dümene geç'
+          : 'Çıkışa ilerle'
+      : fight && !r.objective
+        ? 'Geçidi aç'
+        : r.objective
+          ? ch.tasks[r.stage] + (r.transfer > 0 ? '  %' + Math.floor((100 * r.transfer) / r.hold) : '')
+          : ch.goal
   )
   el('#boss').hidden = !fight
   el('#direction').hidden = !!fight
   if (fight) {
     write('#boss b', upper(ch.boss))
     el('#boss i').style.width = (100 * r.boss!.hp) / ch.hp + '%'
-  } else {
-    const p = r.player,
-      d = r.map.path(p, r.target),
-      goal = d[0] || r.target
-    const angle = Math.atan2(goal.x - p.x, p.z - goal.z) + r.yaw
-    el('#direction span').style.transform = 'rotate(' + angle + 'rad)'
-    write('#direction small', Math.round(dist(p, goal) + Math.max(0, d.length - 1) * r.map.side) + ' M')
   }
-  el('#ticks').style.backgroundPositionX = -r.yaw * 80 + 'px'
   write('#points', r.profile.points.toLocaleString('tr-TR'))
   write('#score b', num(r.kills))
   if (slot !== r.profile.weapon) {
@@ -171,29 +225,17 @@ export function hud(r: Run) {
   el('#incoming').style.transform = 'translate(-50%,-50%) rotate(' + (r.hurtAngle + r.yaw) + 'rad)'
   el('#loading').hidden = r.reload <= 0
   el('#loading i').style.width = 100 * (1 - r.reload / r.gun.reload) + '%'
-  el('#ticks').hidden = !!fight
   write('#ammo small', upper(r.gun.name))
   write('#ammo b', num(r.rounds))
-  write('#ammo em', ' / ∞')
   write('#health b', Math.ceil(r.hp))
   el('#health i').style.width = r.hp + '%'
   el('#health').classList.toggle('low', r.hp <= 30)
   const warning = !!(fight && r.boss!.wind > 0)
   write('#message', warning ? ch.hint : r.notice > 0 ? r.message : '')
   el('#message').classList.toggle('warning', warning)
-  write(
-    '#reload',
-    r.reload
-      ? r.reloadPhase > 0.6
-        ? 'KURULUYOR'
-        : 'DOLDURULUYOR'
-      : !r.rounds
-        ? mobile
-          ? 'ŞARJÖR DEĞİŞTİR'
-          : '[ R ]  ŞARJÖR DEĞİŞTİR'
-        : ''
-  )
+  write('#reload', !r.reload && !r.rounds ? (mobile ? 'ŞARJÖR DEĞİŞTİR' : '[ R ]  ŞARJÖR DEĞİŞTİR') : '')
   el('#tip').hidden = r.time > 6 || r.shots > 0 || innerWidth < 1100 || r.aim > 0.1 || !!fight
+  el('#cross').classList.toggle('blocked', r.fireBlocked)
   el('#reticle').setAttribute(
     'transform',
     'scale(' + (0.81 + 0.15 * r.moving + 0.58 * r.kick - 0.44 * r.aim) + ')'

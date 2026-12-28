@@ -5,7 +5,18 @@ import { existsSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 const port = process.env.PORT ?? 5188
 const quality = Number(process.env.QUALITY ?? 2)
-const name = ['karakoy', 'balat', 'hastane', 'sarnic', 'iskele']
+const name = [
+  'karakoy',
+  'galata',
+  'kopru',
+  'balat',
+  'hastane',
+  'metro',
+  'sarnic',
+  'tersane',
+  'iskele',
+  'vapur',
+]
 const width = Number(process.env.WIDTH ?? 1280),
   height = Number(process.env.HEIGHT ?? 720)
 const browser = await chromium.launch({

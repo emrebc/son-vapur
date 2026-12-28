@@ -18,7 +18,10 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }],
+          groups: [
+            { name: 'three', test: /node_modules[\\/]three[\\/]/ },
+            { name: 'simulation', test: /node_modules[\\/](yuka|three\.quarks|quarks\.core)[\\/]/ },
+          ],
         },
       },
     },
